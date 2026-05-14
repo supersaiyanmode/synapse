@@ -1,0 +1,17 @@
+#ifndef SYNAPSE_SCHEDULER_H_
+#define SYNAPSE_SCHEDULER_H_
+
+#include <chrono>
+#include <functional>
+
+namespace synapse {
+
+struct Scheduler {
+  virtual ~Scheduler() = default;
+  virtual void schedule(std::function<void()> callback,
+                        std::chrono::milliseconds delay) = 0;
+};
+
+}  // namespace synapse
+
+#endif  // SYNAPSE_SCHEDULER_H_
