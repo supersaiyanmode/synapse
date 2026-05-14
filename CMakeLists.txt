@@ -6,8 +6,27 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(SYNAPSE_BUILD_TESTS "Build tests" ON)
 
+include(FetchContent)
+FetchContent_Declare(
+  libwebsockets
+  GIT_REPOSITORY https://libwebsockets.org/repo/libwebsockets
+  GIT_TAG v4.4.2
+)
+set(LWS_WITH_SSL ON CACHE BOOL "" FORCE)
+set(LWS_WITHOUT_TESTAPPS ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(libwebsockets)
+
+if(TARGET websockets)
+  target_compile_options(websockets PRIVATE -Wno-error=discarded-qualifiers)
+endif()
+
 add_library(synapse
-    src/server.cpp
+    src/http_server.cc
+)
+
+target_link_libraries(synapse
+    PUBLIC
+        websockets
 )
 
 target_include_directories(synapse

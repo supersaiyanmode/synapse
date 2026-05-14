@@ -1,0 +1,267 @@
+#include <synapse/http_server.h>
+
+#include <libwebsockets.h>
+#include <algorithm>
+#include <cstring>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+namespace synapse {
+
+static constexpr std::chrono::milliseconds kServiceInterval{1};
+
+namespace impl {
+
+static constexpr int kHeadersBufferSize = 8192;
+static constexpr int kMaxHeaderSize = 1024;
+
+struct HTTPConnectionData {
+  enum class State { kProcessedRequest, kHeadersSent, kFinished } state;
+  HTTPResponse response;
+};
+
+class LWSHTTPServer {
+ public:
+  LWSHTTPServer(int port, Scheduler* scheduler,
+                std::function<HTTPResponse(const HTTPRequest&)> dispatcher)
+      : port_(port), scheduler_(scheduler), dispatcher_(std::move(dispatcher)) {
+    std::memset(protocols_, 0, sizeof(protocols_));
+    protocols_[0] = {"http", LWSHTTPServer::callback_http, 0, 0, 0, this, 0};
+    protocols_[1] = LWS_PROTOCOL_LIST_TERM;
+
+    std::memset(&info_, 0, sizeof(info_));
+    info_.port = port;
+    info_.protocols = protocols_;
+    info_.user = this;
+    info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+  }
+
+  bool start() {
+    context_ = lws_create_context(&info_);
+    return context_ != nullptr;
+  }
+
+  void stop() {
+    if (context_) {
+      lws_context_destroy(context_);
+      context_ = nullptr;
+    }
+  }
+
+  void service() {
+    if (context_) {
+      lws_service(context_, 0);
+    }
+  }
+
+  static int callback_http(lws* wsi, enum lws_callback_reasons reason,
+                           void* user, void* in, size_t len) {
+    auto* self = reinterpret_cast<LWSHTTPServer*>(lws_get_protocol(wsi)->user);
+
+    switch (reason) {
+      case LWS_CALLBACK_HTTP: {
+        HTTPRequest request;
+        request.request_uri = reinterpret_cast<char*>(in);
+        request.method = HTTPMethod::Get;
+
+        for (int n = 0;; n++) {
+          const unsigned char* name = lws_token_to_string((lws_token_indexes)n);
+          if (!name) break;
+          int hlen = lws_hdr_total_length(wsi, (lws_token_indexes)n);
+          if (hlen > 0) {
+            std::string value;
+            int buffer_size = std::min(hlen + 1, kMaxHeaderSize);
+            value.resize(buffer_size);
+            lws_hdr_copy(wsi, value.data(), buffer_size, (lws_token_indexes)n);
+            request.headers[reinterpret_cast<const char*>(name)] =
+                std::move(value);
+          }
+        }
+
+        self->process_incoming_request(wsi, std::move(request));
+        return 0;
+      }
+
+      case LWS_CALLBACK_HTTP_WRITEABLE:
+        return self->process_outgoing_response(wsi);
+
+      case LWS_CALLBACK_CLOSED_HTTP:
+        self->http_connections_.erase(wsi);
+        return 0;
+
+      default:
+        break;
+    }
+    return lws_callback_http_dummy(wsi, reason, user, in, len);
+  }
+
+  void process_incoming_request(lws* wsi, HTTPRequest&& request) {
+    HTTPResponse response = dispatcher_(request);
+    http_connections_[wsi] = {HTTPConnectionData::State::kProcessedRequest,
+                              std::move(response)};
+    lws_callback_on_writable(wsi);
+  }
+
+  int process_outgoing_response(lws* wsi) {
+    auto it = http_connections_.find(wsi);
+    if (it == http_connections_.end()) return -1;
+
+    auto& conn = it->second;
+    auto& resp = conn.response;
+
+    if (conn.state == HTTPConnectionData::State::kProcessedRequest) {
+      unsigned char buffer[kHeadersBufferSize];
+      unsigned char* start = buffer + LWS_PRE;
+      unsigned char* end = buffer + sizeof(buffer);
+      unsigned char* p = start;
+
+      if (lws_add_http_header_status(wsi, resp.status_code, &p, end)) {
+        http_connections_.erase(it);
+        return 1;
+      }
+
+      size_t content_length = 0;
+      if (std::holds_alternative<std::string>(resp.body)) {
+        content_length = std::get<std::string>(resp.body).size();
+      } else {
+        content_length =
+            std::get<std::pair<const char*, std::size_t>>(resp.body).second;
+      }
+
+      if (lws_add_http_header_content_length(wsi, content_length, &p, end)) {
+        http_connections_.erase(it);
+        return 1;
+      }
+
+      for (const auto& [key, val] : resp.headers) {
+        if (lws_add_http_header_by_name(
+                wsi, reinterpret_cast<const unsigned char*>(key.c_str()),
+                reinterpret_cast<const unsigned char*>(val.c_str()), val.size(),
+                &p, end)) {
+          http_connections_.erase(it);
+          return 1;
+        }
+      }
+
+      if (lws_finalize_http_header(wsi, &p, end)) {
+        http_connections_.erase(it);
+        return 1;
+      }
+
+      if (lws_write(wsi, start, p - start, LWS_WRITE_HTTP_HEADERS) < 0) {
+        http_connections_.erase(it);
+        return -1;
+      }
+
+      if (content_length > 0) {
+        conn.state = HTTPConnectionData::State::kHeadersSent;
+        lws_callback_on_writable(wsi);
+        return 0;
+      }
+      http_connections_.erase(it);
+      return -1;
+    }
+
+    if (conn.state == HTTPConnectionData::State::kHeadersSent) {
+      const char* data = nullptr;
+      size_t size = 0;
+      std::string body_str;
+
+      if (std::holds_alternative<std::string>(resp.body)) {
+        body_str = std::get<std::string>(resp.body);
+        data = body_str.data();
+        size = body_str.size();
+      } else {
+        auto pair = std::get<std::pair<const char*, std::size_t>>(resp.body);
+        data = pair.first;
+        size = pair.second;
+      }
+
+      std::vector<unsigned char> buffer(LWS_PRE + size);
+      std::memcpy(buffer.data() + LWS_PRE, data, size);
+
+      if (lws_write(wsi, buffer.data() + LWS_PRE, size, LWS_WRITE_HTTP_FINAL) <
+          0) {
+        http_connections_.erase(it);
+        return -1;
+      }
+      http_connections_.erase(it);
+      return lws_http_transaction_completed(wsi) ? 0 : -1;
+    }
+
+    return 0;
+  }
+
+ private:
+  int port_;
+  Scheduler* scheduler_;
+  std::function<HTTPResponse(const HTTPRequest&)> dispatcher_;
+  lws_context_creation_info info_;
+  lws_context* context_ = nullptr;
+  lws_protocols protocols_[2];
+  std::unordered_map<lws*, HTTPConnectionData> http_connections_;
+};
+
+struct HTTPServerData {
+  int port;
+  Scheduler* scheduler;
+  std::mutex mutex;
+  std::unordered_map<std::string,
+                     std::function<HTTPResponse(const HTTPRequest&)>>
+      handlers;
+  std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
+  std::unique_ptr<LWSHTTPServer> server;
+};
+
+}  // namespace impl
+
+HTTPServer::HTTPServer(Scheduler* scheduler, int port)
+    : data_(std::make_unique<impl::HTTPServerData>()) {
+  data_->port = port;
+  data_->scheduler = scheduler;
+  data_->server = std::make_unique<impl::LWSHTTPServer>(
+      port, scheduler, [this](const HTTPRequest& req) {
+        std::lock_guard<std::mutex> lock(data_->mutex);
+        auto it = data_->handlers.find(req.request_uri);
+        if (it != data_->handlers.end()) {
+          return it->second(req);
+        }
+        if (data_->fallback_handler) {
+          return data_->fallback_handler(req);
+        }
+        return HTTPResponse{404, {}, "Not Found"};
+      });
+
+  if (data_->server->start()) {
+    struct Loop {
+      HTTPServer* self;
+      void operator()() {
+        self->data_->server->service();
+        self->data_->scheduler->schedule(*this, kServiceInterval);
+      }
+    };
+    data_->scheduler->schedule(Loop{this}, kServiceInterval);
+  }
+}
+
+HTTPServer::~HTTPServer() {
+  if (data_ && data_->server) {
+    data_->server->stop();
+  }
+}
+
+void HTTPServer::register_handler(
+    const std::string& url,
+    std::function<HTTPResponse(const HTTPRequest&)> callback) {
+  std::lock_guard<std::mutex> lock(data_->mutex);
+  data_->handlers[url] = std::move(callback);
+}
+
+void HTTPServer::register_fallback_handler(
+    std::function<HTTPResponse(const HTTPRequest&)> callback) {
+  std::lock_guard<std::mutex> lock(data_->mutex);
+  data_->fallback_handler = std::move(callback);
+}
+
+}  // namespace synapse
