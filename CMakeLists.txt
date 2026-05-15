@@ -22,6 +22,7 @@ endif()
 
 add_library(synapse
     src/http_server.cc
+    src/threaded_scheduler.cc
 )
 
 target_link_libraries(synapse
