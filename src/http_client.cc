@@ -11,7 +11,7 @@ namespace synapse {
 namespace {
 static constexpr std::chrono::milliseconds kServiceInterval{1};
 
-class LWSHTTPClient {
+class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
  public:
   LWSHTTPClient(Scheduler* scheduler, HTTPRequest&& req,
                 std::function<void(const HTTPResponse&)>&& callback)
@@ -35,12 +35,10 @@ class LWSHTTPClient {
 
     context_ = lws_create_context(&creation_info_);
     if (!context_) {
-      // In a real library we might want to signal error via callback
       return;
     }
 
     const char *protocol_dummy, *path_temp;
-    // We need a non-const copy for lws_parse_uri
     std::string uri_copy = req_.request_uri;
     if (lws_parse_uri(uri_copy.data(), &protocol_dummy, &connect_info_.address,
                       &connect_info_.port, &path_temp)) {
@@ -90,13 +88,13 @@ class LWSHTTPClient {
 
   void service() {
     if (!active_) {
-      delete this;
       return;
     }
     if (context_) {
       lws_service(context_, 0);
     }
-    scheduler_->schedule([this]() { service(); }, kServiceInterval);
+    auto self = shared_from_this();
+    scheduler_->schedule([self]() { self->service(); }, kServiceInterval);
   }
 
   ~LWSHTTPClient() {
@@ -216,9 +214,9 @@ class LWSHTTPClient {
 
 void open_http(Scheduler* scheduler, HTTPRequest request,
                std::function<void(const HTTPResponse&)> callback) {
-  auto* client =
-      new LWSHTTPClient(scheduler, std::move(request), std::move(callback));
-  scheduler->schedule([client]() { client->service(); }, kServiceInterval);
+  auto client = std::make_shared<LWSHTTPClient>(scheduler, std::move(request),
+                                                std::move(callback));
+  client->service();
 }
 
 }  // namespace synapse

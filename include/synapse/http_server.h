@@ -26,7 +26,7 @@ struct HTTPServer {
       std::function<HTTPResponse(const HTTPRequest&)> callback);
 
  private:
-  std::unique_ptr<impl::HTTPServerData> data_;
+  std::shared_ptr<impl::HTTPServerData> data_;
 };
 
 }  // namespace synapse

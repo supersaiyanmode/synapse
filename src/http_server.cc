@@ -37,6 +37,8 @@ class LWSHTTPServer {
     info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
   }
 
+  ~LWSHTTPServer() { stop(); }
+
   bool start() {
     context_ = lws_create_context(&info_);
     return context_ != nullptr;
@@ -49,6 +51,12 @@ class LWSHTTPServer {
     }
   }
 
+  void cancel() {
+    if (context_) {
+      lws_cancel_service(context_);
+    }
+  }
+
   void service() {
     if (context_) {
       lws_service(context_, 0);
@@ -57,7 +65,15 @@ class LWSHTTPServer {
 
   static int callback_http(lws* wsi, enum lws_callback_reasons reason,
                            void* user, void* in, size_t len) {
-    auto* self = reinterpret_cast<LWSHTTPServer*>(lws_get_protocol(wsi)->user);
+    auto* protocol = lws_get_protocol(wsi);
+    if (!protocol) {
+      return lws_callback_http_dummy(wsi, reason, user, in, len);
+    }
+
+    auto* self = reinterpret_cast<LWSHTTPServer*>(protocol->user);
+    if (!self) {
+      return lws_callback_http_dummy(wsi, reason, user, in, len);
+    }
 
     switch (reason) {
       case LWS_CALLBACK_HTTP: {
@@ -212,12 +228,13 @@ struct HTTPServerData {
       handlers;
   std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
   std::unique_ptr<LWSHTTPServer> server;
+  bool running = false;
 };
 
 }  // namespace impl
 
 HTTPServer::HTTPServer(Scheduler* scheduler, int port)
-    : data_(std::make_unique<impl::HTTPServerData>()) {
+    : data_(std::make_shared<impl::HTTPServerData>()) {
   data_->port = port;
   data_->scheduler = scheduler;
   data_->server = std::make_unique<impl::LWSHTTPServer>(
@@ -234,20 +251,31 @@ HTTPServer::HTTPServer(Scheduler* scheduler, int port)
       });
 
   if (data_->server->start()) {
+    data_->running = true;
     struct Loop {
-      HTTPServer* self;
+      std::shared_ptr<impl::HTTPServerData> data;
       void operator()() {
-        self->data_->server->service();
-        self->data_->scheduler->schedule(*this, kServiceInterval);
+        {
+          std::lock_guard<std::mutex> lock(data->mutex);
+          if (!data->running) return;
+        }
+        data->server->service();
+        data->scheduler->schedule(*this, kServiceInterval);
       }
     };
-    data_->scheduler->schedule(Loop{this}, kServiceInterval);
+    data_->scheduler->schedule(Loop{data_}, kServiceInterval);
   }
 }
 
 HTTPServer::~HTTPServer() {
-  if (data_ && data_->server) {
-    data_->server->stop();
+  if (data_) {
+    {
+      std::lock_guard<std::mutex> lock(data_->mutex);
+      data_->running = false;
+    }
+    if (data_->server) {
+      data_->server->cancel();
+    }
   }
 }
 

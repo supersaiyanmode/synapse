@@ -67,7 +67,9 @@ ThreadedScheduler::ThreadedScheduler()
         data_->tasks.pop();
 
         lock.unlock();
-        task->callback();
+        if (task->callback) {
+          task->callback();
+        }
         lock.lock();
         now = std::chrono::steady_clock::now();
       }
