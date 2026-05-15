@@ -1,12 +1,13 @@
 #ifndef SYNAPSE_HTTP_SERVER_H_
 #define SYNAPSE_HTTP_SERVER_H_
 
+#include <synapse/http.h>
+#include <synapse/scheduler.h>
+#include <synapse/websocket.h>
+
 #include <functional>
 #include <memory>
 #include <string>
-
-#include <synapse/http.h>
-#include <synapse/scheduler.h>
 
 namespace synapse {
 
@@ -24,6 +25,9 @@ struct HTTPServer {
 
   void register_fallback_handler(
       std::function<HTTPResponse(const HTTPRequest&)> callback);
+
+  void register_handler(const std::string& url,
+                        std::unique_ptr<WebSocketController> controller);
 
  private:
   std::shared_ptr<impl::HTTPServerData> data_;

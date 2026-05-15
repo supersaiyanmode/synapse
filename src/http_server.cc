@@ -1,6 +1,6 @@
+#include <libwebsockets.h>
 #include <synapse/http_server.h>
 
-#include <libwebsockets.h>
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -28,7 +28,8 @@ class LWSHTTPServer {
       : port_(port), scheduler_(scheduler), dispatcher_(std::move(dispatcher)) {
     std::memset(protocols_, 0, sizeof(protocols_));
     protocols_[0] = {"http", LWSHTTPServer::callback_http, 0, 0, 0, this, 0};
-    protocols_[1] = LWS_PROTOCOL_LIST_TERM;
+    protocols_[1] = {"ws", LWSHTTPServer::callback_ws, 0, 0, 0, this, 0};
+    protocols_[2] = LWS_PROTOCOL_LIST_TERM;
 
     std::memset(&info_, 0, sizeof(info_));
     info_.port = port;
@@ -109,6 +110,11 @@ class LWSHTTPServer {
       default:
         break;
     }
+    return lws_callback_http_dummy(wsi, reason, user, in, len);
+  }
+
+  static int callback_ws(lws* wsi, enum lws_callback_reasons reason, void* user,
+                         void* in, size_t len) {
     return lws_callback_http_dummy(wsi, reason, user, in, len);
   }
 
@@ -215,7 +221,7 @@ class LWSHTTPServer {
   std::function<HTTPResponse(const HTTPRequest&)> dispatcher_;
   lws_context_creation_info info_;
   lws_context* context_ = nullptr;
-  lws_protocols protocols_[2];
+  lws_protocols protocols_[3];
   std::unordered_map<lws*, HTTPConnectionData> http_connections_;
 };
 
@@ -226,6 +232,8 @@ struct HTTPServerData {
   std::unordered_map<std::string,
                      std::function<HTTPResponse(const HTTPRequest&)>>
       handlers;
+  std::unordered_map<std::string, std::unique_ptr<WebSocketController>>
+      ws_handlers;
   std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
   std::unique_ptr<LWSHTTPServer> server;
   bool running = false;
@@ -290,6 +298,12 @@ void HTTPServer::register_fallback_handler(
     std::function<HTTPResponse(const HTTPRequest&)> callback) {
   std::lock_guard<std::mutex> lock(data_->mutex);
   data_->fallback_handler = std::move(callback);
+}
+
+void HTTPServer::register_handler(
+    const std::string& url, std::unique_ptr<WebSocketController> controller) {
+  std::lock_guard<std::mutex> lock(data_->mutex);
+  data_->ws_handlers[url] = std::move(controller);
 }
 
 }  // namespace synapse
