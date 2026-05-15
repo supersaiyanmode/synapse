@@ -24,6 +24,7 @@ add_library(synapse
     src/http_server.cc
     src/threaded_scheduler.cc
     src/http_client.cc
+    src/websocket.cc
 )
 
 target_link_libraries(synapse
