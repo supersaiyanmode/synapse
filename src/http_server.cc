@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <queue>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +20,61 @@ static constexpr int kMaxHeaderSize = 1024;
 struct HTTPConnectionData {
   enum class State { kProcessedRequest, kHeadersSent, kFinished } state;
   HTTPResponse response;
+};
+
+// Internal interface from src/websocket.cc (re-declared here for use)
+class WebSocketClient {
+ public:
+  virtual ~WebSocketClient() = default;
+  virtual void send(std::vector<uint8_t> data) = 0;
+};
+
+class WebSocketClientImpl : public WebSocketClient {
+ public:
+  explicit WebSocketClientImpl(lws* wsi) : wsi_(wsi) {}
+
+  void invalidate() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    wsi_ = nullptr;
+  }
+
+  void send(std::vector<uint8_t> data) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!wsi_) return;
+    backlog_.emplace(std::move(data));
+    lws_callback_on_writable(wsi_);
+  }
+
+  void write_backlog() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (backlog_.empty() || !wsi_) return;
+
+    auto message = std::move(backlog_.front());
+    backlog_.pop();
+
+    // Prepend LWS_PRE bytes of padding
+    std::vector<uint8_t> buffer(LWS_PRE + message.size());
+    std::memcpy(buffer.data() + LWS_PRE, message.data(), message.size());
+
+    if (lws_write(wsi_, buffer.data() + LWS_PRE, message.size(),
+                  LWS_WRITE_BINARY) < static_cast<int>(message.size())) {
+      // Error handling can be added here
+    }
+
+    if (!backlog_.empty() && wsi_) {
+      lws_callback_on_writable(wsi_);
+    }
+  }
+
+ private:
+  lws* wsi_;
+  std::mutex mutex_;
+  std::queue<std::vector<uint8_t>> backlog_;
+};
+
+struct WSConnectionData {
+  std::string url;
+  std::shared_ptr<WebSocketClientImpl> client;
 };
 
 class LWSHTTPServer {
@@ -38,7 +94,12 @@ class LWSHTTPServer {
     info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
   }
 
-  ~LWSHTTPServer() { stop(); }
+  ~LWSHTTPServer() {
+    for (auto& [wsi, conn] : ws_connections_) {
+      conn.client->invalidate();
+    }
+    stop();
+  }
 
   bool start() {
     context_ = lws_create_context(&info_);
@@ -223,6 +284,7 @@ class LWSHTTPServer {
   lws_context* context_ = nullptr;
   lws_protocols protocols_[3];
   std::unordered_map<lws*, HTTPConnectionData> http_connections_;
+  std::unordered_map<lws*, WSConnectionData> ws_connections_;
 };
 
 struct HTTPServerData {
