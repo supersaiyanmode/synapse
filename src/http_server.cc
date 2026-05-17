@@ -42,6 +42,7 @@ class WebSocketClientImpl : public WebSocketClient {
     if (!wsi_) return;
     backlog_.emplace(std::move(data));
     lws_callback_on_writable(wsi_);
+    lws_cancel_service(lws_get_context(wsi_));
   }
 
   void write_backlog() {
@@ -151,6 +152,11 @@ class LWSHTTPServer {
 
     switch (reason) {
       case LWS_CALLBACK_HTTP: {
+        // If it's a WebSocket upgrade request, don't handle it here.
+        if (lws_hdr_total_length(wsi, WSI_TOKEN_UPGRADE)) {
+          return lws_callback_http_dummy(wsi, reason, user, in, len);
+        }
+
         HTTPRequest request;
         request.request_uri = reinterpret_cast<char*>(in);
         request.method = HTTPMethod::Get;

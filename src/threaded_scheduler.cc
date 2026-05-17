@@ -91,11 +91,14 @@ ThreadedScheduler::~ThreadedScheduler() {
 void ThreadedScheduler::schedule(std::function<void()> callback,
                                  std::chrono::milliseconds delay) {
   {
+    std::lock_guard<std::mutex> lock(data_->mutex);
+    if (data_->stop) {
+      return;
+    }
     auto task = std::make_unique<impl::Task>();
     task->callback = std::move(callback);
     task->time = std::chrono::steady_clock::now() + delay;
 
-    std::lock_guard<std::mutex> lock(data_->mutex);
     data_->tasks.push(std::move(task));
   }
   data_->cv.notify_all();

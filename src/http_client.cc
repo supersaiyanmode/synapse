@@ -30,8 +30,7 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
     creation_info_.gid = -1;
     creation_info_.uid = -1;
     creation_info_.user = this;
-    creation_info_.options =
-        LWS_SERVER_OPTION_LIBEVENT | LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+    creation_info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
 
     context_ = lws_create_context(&creation_info_);
     if (!context_) {
