@@ -11,6 +11,7 @@ add_executable(synapse_tests
     test_main.cpp
     http_server_test.cc
     http_client_test.cc
+    websocket_test.cc
 )
 
 target_link_libraries(synapse_tests
