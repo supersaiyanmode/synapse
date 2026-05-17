@@ -198,7 +198,9 @@ class LWSHTTPServer {
       case LWS_CALLBACK_ESTABLISHED: {
         char buffer[1024];
         int hlen = lws_hdr_total_length(wsi, WSI_TOKEN_GET_URI);
-        if (hlen <= 0 || hlen >= static_cast<int>(sizeof(buffer))) return -1;
+        if (hlen <= 0 || hlen >= static_cast<int>(sizeof(buffer))) {
+          return -1;
+        }
 
         lws_hdr_copy(wsi, buffer, sizeof(buffer), WSI_TOKEN_GET_URI);
         std::string url(buffer);
@@ -207,7 +209,9 @@ class LWSHTTPServer {
         {
           std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
           auto it = self->parent_data_->ws_handlers.find(url);
-          if (it == self->parent_data_->ws_handlers.end()) return -1;
+          if (it == self->parent_data_->ws_handlers.end()) {
+            return -1;
+          }
           controller = it->second.get();
         }
 
@@ -219,7 +223,9 @@ class LWSHTTPServer {
 
       case LWS_CALLBACK_RECEIVE: {
         auto it = self->ws_connections_.find(wsi);
-        if (it == self->ws_connections_.end()) return -1;
+        if (it == self->ws_connections_.end()) {
+          return -1;
+        }
 
         WebSocketController* controller = nullptr;
         {
