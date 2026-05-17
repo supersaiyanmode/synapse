@@ -1,8 +1,11 @@
 #ifndef SYNAPSE_WEBSOCKET_H_
 #define SYNAPSE_WEBSOCKET_H_
 
+#include <synapse/scheduler.h>
+
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace synapse {
@@ -31,6 +34,10 @@ struct WebSocketController {
   virtual void on_disconnect(WebSocketConnection conn) = 0;
   virtual void on_data(WebSocketConnection conn, std::vector<uint8_t> data) = 0;
 };
+
+WebSocketConnection open_websocket(
+    Scheduler* scheduler, const std::string& url,
+    std::shared_ptr<WebSocketController> controller);
 
 }  // namespace synapse
 

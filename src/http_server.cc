@@ -22,7 +22,6 @@ struct HTTPConnectionData {
   HTTPResponse response;
 };
 
-// Internal interface from src/websocket.cc (re-declared here for use)
 class WebSocketClient {
  public:
   virtual ~WebSocketClient() = default;
@@ -52,13 +51,12 @@ class WebSocketClientImpl : public WebSocketClient {
     auto message = std::move(backlog_.front());
     backlog_.pop();
 
-    // Prepend LWS_PRE bytes of padding
     std::vector<uint8_t> buffer(LWS_PRE + message.size());
     std::memcpy(buffer.data() + LWS_PRE, message.data(), message.size());
 
     if (lws_write(wsi_, buffer.data() + LWS_PRE, message.size(),
                   LWS_WRITE_BINARY) < static_cast<int>(message.size())) {
-      // Error handling can be added here
+      // TODO: Error handling.
     }
 
     if (!backlog_.empty() && wsi_) {
@@ -77,18 +75,32 @@ struct WSConnectionData {
   std::shared_ptr<WebSocketClientImpl> client;
 };
 
+struct HTTPServerData {
+  int port;
+  Scheduler* scheduler;
+  std::mutex mutex;
+  std::unordered_map<std::string,
+                     std::function<HTTPResponse(const HTTPRequest&)>>
+      handlers;
+  std::unordered_map<std::string, std::unique_ptr<WebSocketController>>
+      ws_handlers;
+  std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
+  std::function<HTTPResponse(const HTTPRequest&)> dispatcher;
+  std::unique_ptr<class LWSHTTPServer> server;
+  bool running = false;
+};
+
 class LWSHTTPServer {
  public:
-  LWSHTTPServer(int port, Scheduler* scheduler,
-                std::function<HTTPResponse(const HTTPRequest&)> dispatcher)
-      : port_(port), scheduler_(scheduler), dispatcher_(std::move(dispatcher)) {
+  explicit LWSHTTPServer(HTTPServerData* parent_data)
+      : parent_data_(parent_data) {
     std::memset(protocols_, 0, sizeof(protocols_));
     protocols_[0] = {"http", LWSHTTPServer::callback_http, 0, 0, 0, this, 0};
     protocols_[1] = {"ws", LWSHTTPServer::callback_ws, 0, 0, 0, this, 0};
     protocols_[2] = LWS_PROTOCOL_LIST_TERM;
 
     std::memset(&info_, 0, sizeof(info_));
-    info_.port = port;
+    info_.port = parent_data_->port;
     info_.protocols = protocols_;
     info_.user = this;
     info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
@@ -176,11 +188,92 @@ class LWSHTTPServer {
 
   static int callback_ws(lws* wsi, enum lws_callback_reasons reason, void* user,
                          void* in, size_t len) {
+    auto* protocol = lws_get_protocol(wsi);
+    if (!protocol) return lws_callback_http_dummy(wsi, reason, user, in, len);
+
+    auto* self = reinterpret_cast<LWSHTTPServer*>(protocol->user);
+    if (!self) return lws_callback_http_dummy(wsi, reason, user, in, len);
+
+    switch (reason) {
+      case LWS_CALLBACK_ESTABLISHED: {
+        char buffer[1024];
+        int hlen = lws_hdr_total_length(wsi, WSI_TOKEN_GET_URI);
+        if (hlen <= 0 || hlen >= static_cast<int>(sizeof(buffer))) return -1;
+
+        lws_hdr_copy(wsi, buffer, sizeof(buffer), WSI_TOKEN_GET_URI);
+        std::string url(buffer);
+
+        WebSocketController* controller = nullptr;
+        {
+          std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
+          auto it = self->parent_data_->ws_handlers.find(url);
+          if (it == self->parent_data_->ws_handlers.end()) return -1;
+          controller = it->second.get();
+        }
+
+        auto client_impl = std::make_shared<WebSocketClientImpl>(wsi);
+        self->ws_connections_[wsi] = {url, client_impl};
+        controller->on_connect(WebSocketConnection(client_impl));
+        return 0;
+      }
+
+      case LWS_CALLBACK_RECEIVE: {
+        auto it = self->ws_connections_.find(wsi);
+        if (it == self->ws_connections_.end()) return -1;
+
+        WebSocketController* controller = nullptr;
+        {
+          std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
+          auto handler_it = self->parent_data_->ws_handlers.find(it->second.url);
+          if (handler_it == self->parent_data_->ws_handlers.end()) return -1;
+          controller = handler_it->second.get();
+        }
+
+        std::vector<uint8_t> data(reinterpret_cast<uint8_t*>(in),
+                                  reinterpret_cast<uint8_t*>(in) + len);
+        controller->on_data(WebSocketConnection(it->second.client),
+                            std::move(data));
+        return 0;
+      }
+
+      case LWS_CALLBACK_SERVER_WRITEABLE: {
+        auto it = self->ws_connections_.find(wsi);
+        if (it != self->ws_connections_.end()) {
+          it->second.client->write_backlog();
+        }
+        return 0;
+      }
+
+      case LWS_CALLBACK_CLOSED: {
+        auto it = self->ws_connections_.find(wsi);
+        if (it == self->ws_connections_.end()) return 0;
+
+        WebSocketController* controller = nullptr;
+        {
+          std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
+          auto handler_it = self->parent_data_->ws_handlers.find(it->second.url);
+          if (handler_it != self->parent_data_->ws_handlers.end()) {
+            controller = handler_it->second.get();
+          }
+        }
+
+        if (controller) {
+          controller->on_disconnect(WebSocketConnection(it->second.client));
+        }
+
+        it->second.client->invalidate();
+        self->ws_connections_.erase(it);
+        return 0;
+      }
+
+      default:
+        break;
+    }
     return lws_callback_http_dummy(wsi, reason, user, in, len);
   }
 
   void process_incoming_request(lws* wsi, HTTPRequest&& request) {
-    HTTPResponse response = dispatcher_(request);
+    HTTPResponse response = parent_data_->dispatcher(request);
     http_connections_[wsi] = {HTTPConnectionData::State::kProcessedRequest,
                               std::move(response)};
     lws_callback_on_writable(wsi);
@@ -277,28 +370,12 @@ class LWSHTTPServer {
   }
 
  private:
-  int port_;
-  Scheduler* scheduler_;
-  std::function<HTTPResponse(const HTTPRequest&)> dispatcher_;
+  HTTPServerData* parent_data_;
   lws_context_creation_info info_;
   lws_context* context_ = nullptr;
   lws_protocols protocols_[3];
   std::unordered_map<lws*, HTTPConnectionData> http_connections_;
   std::unordered_map<lws*, WSConnectionData> ws_connections_;
-};
-
-struct HTTPServerData {
-  int port;
-  Scheduler* scheduler;
-  std::mutex mutex;
-  std::unordered_map<std::string,
-                     std::function<HTTPResponse(const HTTPRequest&)>>
-      handlers;
-  std::unordered_map<std::string, std::unique_ptr<WebSocketController>>
-      ws_handlers;
-  std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
-  std::unique_ptr<LWSHTTPServer> server;
-  bool running = false;
 };
 
 }  // namespace impl
@@ -307,18 +384,18 @@ HTTPServer::HTTPServer(Scheduler* scheduler, int port)
     : data_(std::make_shared<impl::HTTPServerData>()) {
   data_->port = port;
   data_->scheduler = scheduler;
-  data_->server = std::make_unique<impl::LWSHTTPServer>(
-      port, scheduler, [this](const HTTPRequest& req) {
-        std::lock_guard<std::mutex> lock(data_->mutex);
-        auto it = data_->handlers.find(req.request_uri);
-        if (it != data_->handlers.end()) {
-          return it->second(req);
-        }
-        if (data_->fallback_handler) {
-          return data_->fallback_handler(req);
-        }
-        return HTTPResponse{404, {}, "Not Found"};
-      });
+  data_->dispatcher = [this](const HTTPRequest& req) {
+    std::lock_guard<std::mutex> lock(data_->mutex);
+    auto it = data_->handlers.find(req.request_uri);
+    if (it != data_->handlers.end()) {
+      return it->second(req);
+    }
+    if (data_->fallback_handler) {
+      return data_->fallback_handler(req);
+    }
+    return HTTPResponse{404, {}, "Not Found"};
+  };
+  data_->server = std::make_unique<impl::LWSHTTPServer>(data_.get());
 
   if (data_->server->start()) {
     data_->running = true;
