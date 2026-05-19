@@ -14,6 +14,12 @@ add_executable(synapse_tests
     websocket_test.cc
 )
 
+target_compile_features(synapse_tests PRIVATE cxx_std_17)
+set_target_properties(synapse_tests PROPERTIES
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
 target_link_libraries(synapse_tests
     GTest::gtest_main
     synapse
