@@ -1,13 +1,11 @@
-#include <gtest/gtest.h>
-#include <synapse/http_server.h>
-#include <synapse/threaded_scheduler.h>
 #include <synapse/websocket_pipeline.h>
 
 #include <chrono>
 #include <future>
-#include <memory>
 #include <string>
 #include <vector>
+
+#include "synapse_test_fixture.h"
 
 namespace synapse {
 
@@ -69,19 +67,17 @@ class PipelineClientHandler : public WebSocketConnectionHandler {
   std::promise<void>& connect_promise_;
 };
 
-static constexpr int kTestPort = 40789;
-
-class PipelineIntegrationTest : public ::testing::Test {
+class PipelineIntegrationTest : public SynapseCommonFixture {
  protected:
   void SetUp() override {
-    server_ = std::make_unique<HTTPServer>(&scheduler_, kTestPort);
+    SynapseCommonFixture::SetUp();
     server_->register_handler(
-        "/pipeline", std::make_unique<WebSocketController>(
-                         [](WebSocketConnection conn) {
-                           return std::make_unique<
-                               PipelineHandler<ParserStep, Step1, Step2, Step3>>(
-                               std::move(conn));
-                         }));
+        "/pipeline",
+        std::make_unique<WebSocketController>([](WebSocketConnection conn) {
+          return std::make_unique<
+              PipelineHandler<ParserStep, Step1, Step2, Step3>>(
+              std::move(conn));
+        }));
   }
 
   std::string Exchange(const std::string& input) {
@@ -90,12 +86,10 @@ class PipelineIntegrationTest : public ::testing::Test {
     std::promise<void> connect_promise;
     auto connect_future = connect_promise.get_future();
 
-    std::string url = "ws://localhost:" + std::to_string(kTestPort) + "/pipeline";
-    WebSocketConnection conn = open_websocket(
-        &scheduler_, url,
-        [&promise, &connect_promise](WebSocketConnection conn) {
-          return std::make_unique<PipelineClientHandler>(std::move(conn),
-                                                         promise, connect_promise);
+    WebSocketConnection conn = new_connection(
+        "/pipeline", [&promise, &connect_promise](WebSocketConnection conn) {
+          return std::make_unique<PipelineClientHandler>(
+              std::move(conn), promise, connect_promise);
         });
 
     if (connect_future.wait_for(std::chrono::seconds(2)) !=
@@ -111,9 +105,6 @@ class PipelineIntegrationTest : public ::testing::Test {
 
     return future.get();
   }
-
-  ThreadedScheduler scheduler_;
-  std::unique_ptr<HTTPServer> server_;
 };
 
 TEST_F(PipelineIntegrationTest, Step1Intercepts) {

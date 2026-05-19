@@ -1,24 +1,21 @@
-#include <gtest/gtest.h>
 #include <synapse/http_client.h>
-#include <synapse/http_server.h>
-#include <synapse/threaded_scheduler.h>
 
 #include <chrono>
 #include <future>
-#include <memory>
 #include <string>
 #include <thread>
 
+#include "synapse_test_fixture.h"
+
 namespace synapse {
 
-TEST(HTTPServerTest, BasicGetRequest) {
+using HTTPServerTest = SynapseCommonFixture;
+
+TEST_F(HTTPServerTest, BasicGetRequest) {
   std::promise<HTTPResponse> resp_promise;
   auto resp_future = resp_promise.get_future();
 
-  ThreadedScheduler scheduler;
-  HTTPServer server(&scheduler, 8081);
-
-  server.register_handler("/hello", [](const HTTPRequest& req) {
+  server_->register_handler("/hello", [](const HTTPRequest& req) {
     HTTPResponse resp;
     resp.status_code = 200;
     resp.body = std::string("world");
@@ -30,9 +27,9 @@ TEST(HTTPServerTest, BasicGetRequest) {
 
   HTTPRequest req;
   req.method = HTTPMethod::Get;
-  req.request_uri = "http://localhost:8081/hello";
+  req.request_uri = "http://localhost:40789/hello";
 
-  open_http(&scheduler, std::move(req),
+  open_http(&scheduler_, std::move(req),
             [&resp_promise](const HTTPResponse& resp) {
               resp_promise.set_value(resp);
             });
@@ -45,14 +42,11 @@ TEST(HTTPServerTest, BasicGetRequest) {
   EXPECT_EQ(std::get<std::string>(resp.body), "world");
 }
 
-TEST(HTTPServerTest, FallbackHandler) {
+TEST_F(HTTPServerTest, FallbackHandler) {
   std::promise<HTTPResponse> resp_promise;
   auto resp_future = resp_promise.get_future();
 
-  ThreadedScheduler scheduler;
-  HTTPServer server(&scheduler, 8082);
-
-  server.register_fallback_handler([](const HTTPRequest& req) {
+  server_->register_fallback_handler([](const HTTPRequest& req) {
     HTTPResponse resp;
     resp.status_code = 404;
     resp.body = std::string("custom not found");
@@ -63,9 +57,9 @@ TEST(HTTPServerTest, FallbackHandler) {
 
   HTTPRequest req;
   req.method = HTTPMethod::Get;
-  req.request_uri = "http://localhost:8082/unknown";
+  req.request_uri = "http://localhost:40789/unknown";
 
-  open_http(&scheduler, std::move(req),
+  open_http(&scheduler_, std::move(req),
             [&resp_promise](const HTTPResponse& resp) {
               resp_promise.set_value(resp);
             });

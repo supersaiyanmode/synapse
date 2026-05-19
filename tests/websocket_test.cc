@@ -1,16 +1,16 @@
-#include <gtest/gtest.h>
-#include <synapse/http_server.h>
-#include <synapse/threaded_scheduler.h>
 #include <synapse/websocket.h>
 
 #include <chrono>
 #include <future>
-#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "synapse_test_fixture.h"
+
 namespace synapse {
+
+using WebSocketTest = SynapseCommonFixture;
 
 class EchoHandler : public WebSocketConnectionHandler {
  public:
@@ -39,23 +39,20 @@ class ClientHandler : public WebSocketConnectionHandler {
   std::promise<void>& connect_promise_;
 };
 
-TEST(WebSocketTest, EndToEndEcho) {
-  ThreadedScheduler scheduler;
-  HTTPServer server(&scheduler, 8084);
-  server.register_handler(
-      "/ws_echo", std::make_unique<WebSocketController>(
-                      [](WebSocketConnection conn) {
-                        return std::make_unique<EchoHandler>(std::move(conn));
-                      }));
+TEST_F(WebSocketTest, EndToEndEcho) {
+  server_->register_handler(
+      "/ws_echo",
+      std::make_unique<WebSocketController>([](WebSocketConnection conn) {
+        return std::make_unique<EchoHandler>(std::move(conn));
+      }));
 
   std::promise<std::string> promise;
   auto future = promise.get_future();
   std::promise<void> connect_promise;
   auto connect_future = connect_promise.get_future();
 
-  WebSocketConnection conn = open_websocket(
-      &scheduler, "ws://localhost:8084/ws_echo",
-      [&promise, &connect_promise](WebSocketConnection conn) {
+  WebSocketConnection conn = new_connection(
+      "/ws_echo", [&promise, &connect_promise](WebSocketConnection conn) {
         return std::make_unique<ClientHandler>(std::move(conn), promise,
                                                connect_promise);
       });
