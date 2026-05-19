@@ -12,6 +12,7 @@ add_executable(synapse_tests
     http_server_test.cc
     http_client_test.cc
     websocket_test.cc
+    websocket_pipeline_test.cc
 )
 
 target_compile_features(synapse_tests PRIVATE cxx_std_17)
