@@ -27,7 +27,7 @@ struct HTTPServer {
       std::function<HTTPResponse(const HTTPRequest&)> callback);
 
   void register_handler(const std::string& url,
-                        std::unique_ptr<WebSocketController> controller);
+                        std::unique_ptr<RawWebSocketController> controller);
 
  private:
   std::shared_ptr<impl::HTTPServerData> data_;

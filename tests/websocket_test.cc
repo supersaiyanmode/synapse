@@ -12,25 +12,24 @@
 
 namespace synapse {
 
-class EchoController : public WebSocketController {
+class EchoHandler : public WebSocketConnectionHandler {
  public:
-  void on_connect(WebSocketConnection conn) override {}
-  void on_disconnect(WebSocketConnection conn) override {}
-  void on_data(WebSocketConnection conn, std::vector<uint8_t> data) override {
-    conn.send(std::move(data));
+  using WebSocketConnectionHandler::WebSocketConnectionHandler;
+  void on_data(std::vector<uint8_t> data) override {
+    conn_.send(std::move(data));
   }
 };
 
-class ClientController : public WebSocketController {
+class ClientHandler : public WebSocketConnectionHandler {
  public:
-  ClientController(std::promise<std::string>& promise,
-                   std::promise<void>& connect_promise)
-      : promise_(promise), connect_promise_(connect_promise) {}
-  void on_connect(WebSocketConnection conn) override {
+  ClientHandler(WebSocketConnection conn, std::promise<std::string>& promise,
+                std::promise<void>& connect_promise)
+      : WebSocketConnectionHandler(std::move(conn)),
+        promise_(promise),
+        connect_promise_(connect_promise) {
     connect_promise_.set_value();
   }
-  void on_disconnect(WebSocketConnection conn) override {}
-  void on_data(WebSocketConnection conn, std::vector<uint8_t> data) override {
+  void on_data(std::vector<uint8_t> data) override {
     std::string msg(data.begin(), data.end());
     promise_.set_value(msg);
   }
@@ -43,18 +42,23 @@ class ClientController : public WebSocketController {
 TEST(WebSocketTest, EndToEndEcho) {
   ThreadedScheduler scheduler;
   HTTPServer server(&scheduler, 8084);
-  server.register_handler("/ws_echo", std::make_unique<EchoController>());
+  server.register_handler(
+      "/ws_echo", std::make_unique<WebSocketController>(
+                      [](WebSocketConnection conn) {
+                        return std::make_unique<EchoHandler>(std::move(conn));
+                      }));
 
   std::promise<std::string> promise;
   auto future = promise.get_future();
   std::promise<void> connect_promise;
   auto connect_future = connect_promise.get_future();
 
-  auto controller =
-      std::make_shared<ClientController>(promise, connect_promise);
-
-  WebSocketConnection conn =
-      open_websocket(&scheduler, "ws://localhost:8084/ws_echo", controller);
+  WebSocketConnection conn = open_websocket(
+      &scheduler, "ws://localhost:8084/ws_echo",
+      [&promise, &connect_promise](WebSocketConnection conn) {
+        return std::make_unique<ClientHandler>(std::move(conn), promise,
+                                               connect_promise);
+      });
 
   // Wait for connection
   auto connect_status = connect_future.wait_for(std::chrono::seconds(2));

@@ -83,7 +83,7 @@ struct HTTPServerData {
   std::unordered_map<std::string,
                      std::function<HTTPResponse(const HTTPRequest&)>>
       handlers;
-  std::unordered_map<std::string, std::unique_ptr<WebSocketController>>
+  std::unordered_map<std::string, std::unique_ptr<RawWebSocketController>>
       ws_handlers;
   std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
   std::function<HTTPResponse(const HTTPRequest&)> dispatcher;
@@ -211,7 +211,7 @@ class LWSHTTPServer {
         lws_hdr_copy(wsi, buffer, sizeof(buffer), WSI_TOKEN_GET_URI);
         std::string url(buffer);
 
-        WebSocketController* controller = nullptr;
+        RawWebSocketController* controller = nullptr;
         {
           std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
           auto it = self->parent_data_->ws_handlers.find(url);
@@ -233,7 +233,7 @@ class LWSHTTPServer {
           return -1;
         }
 
-        WebSocketController* controller = nullptr;
+        RawWebSocketController* controller = nullptr;
         {
           std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
           auto handler_it = self->parent_data_->ws_handlers.find(it->second.url);
@@ -260,7 +260,7 @@ class LWSHTTPServer {
         auto it = self->ws_connections_.find(wsi);
         if (it == self->ws_connections_.end()) return 0;
 
-        WebSocketController* controller = nullptr;
+        RawWebSocketController* controller = nullptr;
         {
           std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
           auto handler_it = self->parent_data_->ws_handlers.find(it->second.url);
@@ -452,7 +452,7 @@ void HTTPServer::register_fallback_handler(
 }
 
 void HTTPServer::register_handler(
-    const std::string& url, std::unique_ptr<WebSocketController> controller) {
+    const std::string& url, std::unique_ptr<RawWebSocketController> controller) {
   std::lock_guard<std::mutex> lock(data_->mutex);
   data_->ws_handlers[url] = std::move(controller);
 }

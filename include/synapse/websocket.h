@@ -4,6 +4,8 @@
 #include <synapse/scheduler.h>
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,21 +25,54 @@ class WebSocketConnection {
 
   explicit operator bool() const { return !impl_.expired(); }
 
+  bool operator<(const WebSocketConnection& other) const {
+    return impl_.owner_before(other.impl_);
+  }
+
  private:
   std::weak_ptr<impl::WebSocketClient> impl_;
 };
 
-struct WebSocketController {
-  virtual ~WebSocketController() = default;
+struct RawWebSocketController {
+  virtual ~RawWebSocketController() = default;
 
   virtual void on_connect(WebSocketConnection conn) = 0;
   virtual void on_disconnect(WebSocketConnection conn) = 0;
   virtual void on_data(WebSocketConnection conn, std::vector<uint8_t> data) = 0;
 };
 
+struct WebSocketConnectionHandler {
+  explicit WebSocketConnectionHandler(WebSocketConnection conn)
+      : conn_(std::move(conn)) {}
+  virtual ~WebSocketConnectionHandler() = default;
+
+  virtual void on_data(std::vector<uint8_t> data) = 0;
+
+ protected:
+  WebSocketConnection conn_;
+};
+
+using WebSocketConnectionFactory =
+    std::function<std::unique_ptr<WebSocketConnectionHandler>(
+        WebSocketConnection)>;
+
+struct WebSocketController : public RawWebSocketController {
+  explicit WebSocketController(WebSocketConnectionFactory factory);
+  ~WebSocketController() override = default;
+
+ private:
+  void on_connect(WebSocketConnection conn) override;
+  void on_disconnect(WebSocketConnection conn) override;
+  void on_data(WebSocketConnection conn, std::vector<uint8_t> data) override;
+
+  WebSocketConnectionFactory factory_;
+  std::map<WebSocketConnection, std::unique_ptr<WebSocketConnectionHandler>>
+      handlers_;
+};
+
 WebSocketConnection open_websocket(
     Scheduler* scheduler, const std::string& url,
-    std::shared_ptr<WebSocketController> controller);
+    WebSocketConnectionFactory factory);
 
 }  // namespace synapse
 

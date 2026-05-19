@@ -23,8 +23,8 @@ class LWSWebSocketClient
       public std::enable_shared_from_this<LWSWebSocketClient> {
  public:
   LWSWebSocketClient(Scheduler* scheduler, const std::string& url,
-                     std::shared_ptr<WebSocketController> controller)
-      : scheduler_(scheduler), controller_(std::move(controller)), url_(url) {
+                     WebSocketConnectionFactory factory)
+      : scheduler_(scheduler), factory_(std::move(factory)), url_(url) {
     std::memset(&creation_info_, 0, sizeof(creation_info_));
     std::memset(&connect_info_, 0, sizeof(connect_info_));
     std::memset(protocols_, 0, sizeof(protocols_));
@@ -103,15 +103,14 @@ class LWSWebSocketClient
 
     switch (reason) {
       case LWS_CALLBACK_CLIENT_ESTABLISHED:
-        self->controller_->on_connect(
-            WebSocketConnection(self->shared_from_this()));
+        self->handler_ = self->factory_(WebSocketConnection(self->shared_from_this()));
         return 0;
 
       case LWS_CALLBACK_CLIENT_RECEIVE: {
+        if (!self->handler_) return 0;
         std::vector<uint8_t> data(reinterpret_cast<uint8_t*>(in),
                                   reinterpret_cast<uint8_t*>(in) + len);
-        self->controller_->on_data(
-            WebSocketConnection(self->shared_from_this()), std::move(data));
+        self->handler_->on_data(std::move(data));
         return 0;
       }
 
@@ -136,8 +135,7 @@ class LWSWebSocketClient
 
       case LWS_CALLBACK_CLIENT_CLOSED:
       case LWS_CALLBACK_CLIENT_CONNECTION_ERROR:
-        self->controller_->on_disconnect(
-            WebSocketConnection(self->shared_from_this()));
+        self->handler_.reset();
         self->invalidate();
         return 0;
 
@@ -148,7 +146,8 @@ class LWSWebSocketClient
   }
 
   Scheduler* scheduler_;
-  std::shared_ptr<WebSocketController> controller_;
+  WebSocketConnectionFactory factory_;
+  std::unique_ptr<WebSocketConnectionHandler> handler_;
   std::string url_;
   std::string path_;
   lws_context_creation_info creation_info_;
@@ -173,11 +172,30 @@ void WebSocketConnection::send(std::vector<uint8_t> data) const {
   }
 }
 
+WebSocketController::WebSocketController(WebSocketConnectionFactory factory)
+    : factory_(std::move(factory)) {}
+
+void WebSocketController::on_connect(WebSocketConnection conn) {
+  handlers_[conn] = factory_(conn);
+}
+
+void WebSocketController::on_disconnect(WebSocketConnection conn) {
+  handlers_.erase(conn);
+}
+
+void WebSocketController::on_data(WebSocketConnection conn,
+                                  std::vector<uint8_t> data) {
+  auto it = handlers_.find(conn);
+  if (it != handlers_.end()) {
+    it->second->on_data(std::move(data));
+  }
+}
+
 WebSocketConnection open_websocket(
     Scheduler* scheduler, const std::string& url,
-    std::shared_ptr<WebSocketController> controller) {
+    WebSocketConnectionFactory factory) {
   auto client = std::make_shared<impl::LWSWebSocketClient>(
-      scheduler, url, std::move(controller));
+      scheduler, url, std::move(factory));
   client->service();
   return WebSocketConnection(client);
 }
