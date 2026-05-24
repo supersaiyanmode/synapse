@@ -38,10 +38,12 @@ class WebSocketClientImpl : public WebSocketClient {
   }
 
   void send(std::vector<uint8_t> data) override {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!wsi_) return;
-    backlog_.emplace(std::move(data));
-    lws_callback_on_writable(wsi_);
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!wsi_) return;
+      backlog_.emplace(std::move(data));
+      lws_callback_on_writable(wsi_);
+    }
     lws_cancel_service(lws_get_context(wsi_));
   }
 
@@ -236,7 +238,8 @@ class LWSHTTPServer {
         RawWebSocketController* controller = nullptr;
         {
           std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
-          auto handler_it = self->parent_data_->ws_handlers.find(it->second.url);
+          auto handler_it =
+              self->parent_data_->ws_handlers.find(it->second.url);
           if (handler_it == self->parent_data_->ws_handlers.end()) return -1;
           controller = handler_it->second.get();
         }
@@ -263,7 +266,8 @@ class LWSHTTPServer {
         RawWebSocketController* controller = nullptr;
         {
           std::lock_guard<std::mutex> lock(self->parent_data_->mutex);
-          auto handler_it = self->parent_data_->ws_handlers.find(it->second.url);
+          auto handler_it =
+              self->parent_data_->ws_handlers.find(it->second.url);
           if (handler_it != self->parent_data_->ws_handlers.end()) {
             controller = handler_it->second.get();
           }
@@ -452,7 +456,8 @@ void HTTPServer::register_fallback_handler(
 }
 
 void HTTPServer::register_handler(
-    const std::string& url, std::unique_ptr<RawWebSocketController> controller) {
+    const std::string& url,
+    std::unique_ptr<RawWebSocketController> controller) {
   std::lock_guard<std::mutex> lock(data_->mutex);
   data_->ws_handlers[url] = std::move(controller);
 }
