@@ -28,7 +28,7 @@ TEST_F(HTTPClientTest, BasicGetRequest) {
   req.method = HTTPMethod::Get;
   req.request_uri = "http://localhost:40789/test";
 
-  open_http(&scheduler_, std::move(req),
+  open_http(&client_scheduler_, std::move(req),
             [&resp_promise](const HTTPResponse& resp) {
               resp_promise.set_value(resp);
             });

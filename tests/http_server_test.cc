@@ -29,7 +29,7 @@ TEST_F(HTTPServerTest, BasicGetRequest) {
   req.method = HTTPMethod::Get;
   req.request_uri = "http://localhost:40789/hello";
 
-  open_http(&scheduler_, std::move(req),
+  open_http(&server_scheduler_, std::move(req),
             [&resp_promise](const HTTPResponse& resp) {
               resp_promise.set_value(resp);
             });
@@ -59,7 +59,7 @@ TEST_F(HTTPServerTest, FallbackHandler) {
   req.method = HTTPMethod::Get;
   req.request_uri = "http://localhost:40789/unknown";
 
-  open_http(&scheduler_, std::move(req),
+  open_http(&server_scheduler_, std::move(req),
             [&resp_promise](const HTTPResponse& resp) {
               resp_promise.set_value(resp);
             });

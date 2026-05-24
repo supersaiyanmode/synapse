@@ -66,20 +66,30 @@ class LWSWebSocketClient
   }
 
   void send(std::vector<uint8_t> data) override {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!wsi_) return;
-    backlog_.emplace(std::move(data));
-    lws_callback_on_writable(wsi_);
-    lws_cancel_service(context_);
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!wsi_) return;
+      backlog_.emplace(std::move(data));
+      lws_callback_on_writable(wsi_);
+    }
+    if (context_) {
+      lws_cancel_service(context_);
+    }
   }
 
   void service() {
-    if (!active_) return;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!active_) return;
+    }
     if (context_) {
       lws_service(context_, 0);
     }
+
     auto self = shared_from_this();
-    scheduler_->schedule([self]() { self->service(); }, kServiceInterval);
+    scheduler_->schedule([self]() {
+      self->service();
+    }, kServiceInterval);
   }
 
   void invalidate() {

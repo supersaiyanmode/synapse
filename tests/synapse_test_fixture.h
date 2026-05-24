@@ -17,16 +17,17 @@ class SynapseCommonFixture : public ::testing::Test {
   static constexpr int kTestPort = 40789;
 
   void SetUp() override {
-    server_ = std::make_unique<HTTPServer>(&scheduler_, kTestPort);
+    server_ = std::make_unique<HTTPServer>(&server_scheduler_, kTestPort);
   }
 
   WebSocketConnection new_connection(const std::string& path,
                                      WebSocketConnectionFactory factory) {
-    std::string url = "ws://localhost:" + std::to_string(kTestPort) + path;
-    return open_websocket(&scheduler_, url, std::move(factory));
+    std::string url = "ws://127.0.0.1:" + std::to_string(kTestPort) + path;
+    return open_websocket(&client_scheduler_, url, std::move(factory));
   }
 
-  ThreadedScheduler scheduler_;
+  ThreadedScheduler server_scheduler_;
+  ThreadedScheduler client_scheduler_;
   std::unique_ptr<HTTPServer> server_;
 };
 

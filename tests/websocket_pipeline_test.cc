@@ -1,89 +1,135 @@
-#include "synapse_test_fixture.h"
 #include <synapse/websocket_pipeline.h>
 
 #include <chrono>
+#include <deque>
 #include <future>
+#include <mutex>
+#include <queue>
 #include <string>
 #include <vector>
+
+#include "synapse_test_fixture.h"
 
 namespace synapse {
 
 struct ConnectionContext {
-  int request_count = 0;
+  std::string auth;
 };
 
-struct ParserStep {
-  template <typename Next>
-  void operator()(WebSocketConnection, ConnectionContext* ctx,
-                  std::vector<uint8_t> data, Next next) {
-    ctx->request_count++;
+struct StringConverter {
+  template <typename Next, typename Respond>
+  void preprocess_request(ConnectionContext*, std::vector<uint8_t> data,
+                          Next next, Respond) {
     next(std::string(data.begin(), data.end()));
   }
+
+  template <typename Next>
+  void postprocess_response(ConnectionContext*, std::string res, Next next) {
+    next(std::vector<uint8_t>{res.begin(), res.end()});
+  }
 };
 
-struct Step1 {
-  template <typename Next>
-  void operator()(WebSocketConnection conn, ConnectionContext* ctx,
-                  std::string data, Next next) {
-    if (data == "1") {
-      std::string resp = "Step1:" + std::to_string(ctx->request_count);
-      conn.send({resp.begin(), resp.end()});
+struct DataExtractor {
+  template <typename Next, typename Respond>
+  void preprocess_request(ConnectionContext*, std::string data, Next next,
+                          Respond respond) {
+    size_t pos = data.find(':');
+
+    if (pos == std::string::npos) {
+      respond(std::string("error:bad_format"));
       return;
     }
-    next(std::move(data));
-  }
-};
-
-struct Step2 {
-  template <typename Next>
-  void operator()(WebSocketConnection conn, ConnectionContext* ctx,
-                  std::string data, Next next) {
-    if (data == "2") {
-      std::string resp = "Step2:" + std::to_string(ctx->request_count);
-      conn.send({resp.begin(), resp.end()});
+    if (data.substr(0, pos) != "data") {
+      respond(std::string("error:data_missing"));
       return;
     }
-    next(std::move(data));
+
+    next(data.substr(pos + 1));
+  }
+
+  template <typename Next>
+  void postprocess_response(ConnectionContext*, std::string res, Next next) {
+    next("data:" + res);
   }
 };
 
-struct Step3 {
-  template <typename Next>
-  void operator()(WebSocketConnection conn, ConnectionContext* ctx,
-                  std::string data, Next next) {
-    std::string resp = data + ":" + std::to_string(ctx->request_count);
-    conn.send({resp.begin(), resp.end()});
-    next(true);
+struct Auth {
+  template <typename Next, typename Respond>
+  void preprocess_request(ConnectionContext* ctx, std::string data, Next next,
+                          Respond respond) {
+    if (auth_done) {
+      next(std::move(data));
+      return;
+    }
+    if (data == ctx->auth) {
+      auth_done = true;
+      respond(std::string("auth_ok"));
+      return;
+    } else {
+      respond(std::string("bad_auth"));
+      return;
+    }
   }
+
+  template <typename Next>
+  void postprocess_response(ConnectionContext*, std::string res, Next next) {
+    next(std::move(res));
+  }
+
+  bool auth_done = false;
 };
 
 class PipelineClientHandler : public WebSocketConnectionHandler {
  public:
   PipelineClientHandler(WebSocketConnection conn,
-                        std::promise<std::string>& promise,
-                        std::promise<void>& connect_promise)
-      : WebSocketConnectionHandler(std::move(conn)),
-        promise_(promise),
-        connect_promise_(connect_promise) {
-    connect_promise_.set_value();
+                        std::promise<PipelineClientHandler*>& pointer_promise)
+      : WebSocketConnectionHandler(std::move(conn)) {
+    pointer_promise.set_value(this);
   }
+
   void on_data(std::vector<uint8_t> data) override {
-    promise_.set_value(std::string(data.begin(), data.end()));
+    std::string msg(data.begin(), data.end());
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (promises_.empty()) {
+      responses_.push_back(std::move(msg));
+    } else {
+      promises_.front()->set_value(std::move(msg));
+      promises_.pop();
+    }
+  }
+
+  void expect_response(std::shared_ptr<std::promise<std::string>> p) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (responses_.empty()) {
+      promises_.push(p);
+    } else {
+      p->set_value(std::move(responses_.front()));
+      responses_.pop_front();
+    }
   }
 
  private:
-  std::promise<std::string>& promise_;
-  std::promise<void>& connect_promise_;
+  std::mutex mutex_;
+  std::queue<std::shared_ptr<std::promise<std::string>>> promises_;
+  std::deque<std::string> responses_;
 };
 
-template <typename Context, typename... Steps>
-class TestPipelineHandler : public PipelineHandler<Context, Steps...> {
+class TestPipelineHandler
+    : public PipelineHandler<TestPipelineHandler, ConnectionContext,
+                             StringConverter, DataExtractor, Auth> {
  public:
   explicit TestPipelineHandler(WebSocketConnection conn)
-      : PipelineHandler<Context, Steps...>(std::move(conn), &owned_ctx_) {}
+      : PipelineHandler(std::move(conn), &owned_ctx_) {
+    owned_ctx_.auth = "secret123";
+  }
+
+  template <typename Respond>
+  void handle(std::string data, Respond respond) {
+    respond(std::move(data) + "!!");
+  }
 
  private:
-  Context owned_ctx_;
+  ConnectionContext owned_ctx_;
 };
 
 class PipelineIntegrationTest : public SynapseCommonFixture {
@@ -91,35 +137,47 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
   void SetUp() override {
     SynapseCommonFixture::SetUp();
     server_->register_handler(
-        "/pipeline", std::make_unique<WebSocketController>(
-                         [](WebSocketConnection conn) {
-                           return std::make_unique<TestPipelineHandler<
-                               ConnectionContext, ParserStep, Step1, Step2, Step3>>(
-                               std::move(conn));
-                         }));
+        "/pipeline",
+        std::make_unique<WebSocketController>([](WebSocketConnection conn) {
+          return std::make_unique<TestPipelineHandler>(std::move(conn));
+        }));
   }
 
-  std::string Exchange(const std::string& input) {
-    std::promise<std::string> promise;
-    auto future = promise.get_future();
-    std::promise<void> connect_promise;
-    auto connect_future = connect_promise.get_future();
+  struct Connection {
+    WebSocketConnection conn;
+    PipelineClientHandler* handler;
+  };
+
+  Connection Connect() {
+    auto pointer_promise =
+        std::make_shared<std::promise<PipelineClientHandler*>>();
+    auto pointer_future = pointer_promise->get_future();
 
     WebSocketConnection conn = new_connection(
-        "/pipeline",
-        [&promise, &connect_promise](WebSocketConnection conn) {
+        "/pipeline", [pointer_promise](WebSocketConnection conn) {
           return std::make_unique<PipelineClientHandler>(std::move(conn),
-                                                         promise, connect_promise);
+                                                         *pointer_promise);
         });
 
-    if (connect_future.wait_for(std::chrono::seconds(2)) !=
+    if (pointer_future.wait_for(std::chrono::seconds(5)) !=
         std::future_status::ready) {
-      return "TIMEOUT_CONNECT";
+      return {WebSocketConnection(), nullptr};
     }
 
-    conn.send({input.begin(), input.end()});
+    return {std::move(conn), pointer_future.get()};
+  }
 
-    if (future.wait_for(std::chrono::seconds(2)) != std::future_status::ready) {
+  std::string Exchange(Connection& c, const std::string& input) {
+    if (!c.handler) return "NO_HANDLER";
+
+    auto promise = std::make_shared<std::promise<std::string>>();
+    auto future = promise->get_future();
+
+    c.handler->expect_response(promise);
+    c.conn.send({input.begin(), input.end()});
+
+    if (future.wait_for(std::chrono::seconds(10)) !=
+        std::future_status::ready) {
       return "TIMEOUT_RESPONSE";
     }
 
@@ -127,20 +185,35 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
   }
 };
 
-TEST_F(PipelineIntegrationTest, Step1Intercepts) {
-  EXPECT_EQ(Exchange("1"), "Step1:1");
+TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
+  auto c = Connect();
+  ASSERT_NE(c.handler, nullptr);
+  EXPECT_EQ(Exchange(c, "bad_format"), "error:bad_format");
 }
 
-TEST_F(PipelineIntegrationTest, Step2Intercepts) {
-  EXPECT_EQ(Exchange("2"), "Step2:1");
+TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
+  auto c = Connect();
+  ASSERT_NE(c.handler, nullptr);
+  EXPECT_EQ(Exchange(c, "data:wrong"), "data:bad_auth");
 }
 
-TEST_F(PipelineIntegrationTest, Step3FallbackThree) {
-  EXPECT_EQ(Exchange("3"), "3:1");
+TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
+  auto c = Connect();
+  ASSERT_NE(c.handler, nullptr);
+  EXPECT_EQ(Exchange(c, "data:secret123"), "data:auth_ok");
 }
 
-TEST_F(PipelineIntegrationTest, Step3FallbackHello) {
-  EXPECT_EQ(Exchange("hello"), "hello:1");
+TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
+  auto c = Connect();
+  ASSERT_NE(c.handler, nullptr);
+
+  EXPECT_EQ(Exchange(c, "data:secret123"), "data:auth_ok");
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  EXPECT_EQ(Exchange(c, "data:hello"), "data:hello!!");
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  EXPECT_EQ(Exchange(c, "data:world"), "data:world!!");
 }
 
 }  // namespace synapse
