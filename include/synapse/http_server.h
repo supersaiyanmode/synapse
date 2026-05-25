@@ -8,18 +8,22 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <variant>
 
 namespace synapse {
+
+using HTTPResponder = std::function<void(HTTPResponse)>;
+using HTTPAsyncHandler = std::function<void(const HTTPRequest&, HTTPResponder)>;
+using HTTPSyncHandler = std::function<HTTPResponse(const HTTPRequest&)>;
+using HTTPHandler = std::variant<HTTPSyncHandler, HTTPAsyncHandler>;
 
 struct HTTPServer {
   virtual ~HTTPServer() = default;
 
-  virtual void register_handler(
-      const std::string& url,
-      std::function<HTTPResponse(const HTTPRequest&)> callback) = 0;
+  virtual void register_handler(const std::string& url,
+                                HTTPHandler handler) = 0;
 
-  virtual void register_fallback_handler(
-      std::function<HTTPResponse(const HTTPRequest&)> callback) = 0;
+  virtual void register_fallback_handler(HTTPHandler handler) = 0;
 
   virtual void register_handler(
       const std::string& url,

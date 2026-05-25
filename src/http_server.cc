@@ -84,13 +84,11 @@ struct HTTPServerData {
   int port;
   Scheduler* scheduler;
   std::mutex mutex;
-  std::unordered_map<std::string,
-                     std::function<HTTPResponse(const HTTPRequest&)>>
-      handlers;
+  std::unordered_map<std::string, HTTPAsyncHandler> handlers;
   std::unordered_map<std::string, std::unique_ptr<RawWebSocketController>>
       ws_handlers;
-  std::function<HTTPResponse(const HTTPRequest&)> fallback_handler;
-  std::function<HTTPResponse(const HTTPRequest&)> dispatcher;
+  HTTPAsyncHandler fallback_handler;
+  HTTPAsyncHandler dispatcher;
   std::unique_ptr<class LWSHTTPServer> server;
   bool running = false;
 };
@@ -291,10 +289,11 @@ class LWSHTTPServer {
   }
 
   void process_incoming_request(lws* wsi, HTTPRequest&& request) {
-    HTTPResponse response = parent_data_->dispatcher(request);
-    http_connections_[wsi] = {HTTPConnectionData::State::kProcessedRequest,
-                              std::move(response)};
-    lws_callback_on_writable(wsi);
+    parent_data_->dispatcher(request, [this, wsi](HTTPResponse response) {
+      http_connections_[wsi] = {HTTPConnectionData::State::kProcessedRequest,
+                                std::move(response)};
+      lws_callback_on_writable(wsi);
+    });
   }
 
   int process_outgoing_response(lws* wsi) {
@@ -404,14 +403,21 @@ class HTTPServerImpl : public HTTPServer {
     data_->scheduler = scheduler;
 
     std::weak_ptr<HTTPServerData> weak_data = data_;
-    data_->dispatcher = [weak_data](const HTTPRequest& req) {
+    data_->dispatcher = [weak_data](const HTTPRequest& req,
+                                    HTTPResponder respond) {
       if (auto data = weak_data.lock()) {
         std::lock_guard<std::mutex> lock(data->mutex);
         auto it = data->handlers.find(req.request_uri);
-        if (it != data->handlers.end()) return it->second(req);
-        if (data->fallback_handler) return data->fallback_handler(req);
+        if (it != data->handlers.end()) {
+          it->second(req, std::move(respond));
+          return;
+        }
+        if (data->fallback_handler) {
+          data->fallback_handler(req, std::move(respond));
+          return;
+        }
       }
-      return HTTPResponse{404, {}, "Not Found"};
+      respond(HTTPResponse{404, {}, "Not Found"});
     };
     data_->server = std::make_unique<LWSHTTPServer>(data_.get());
   }
@@ -428,17 +434,14 @@ class HTTPServerImpl : public HTTPServer {
     }
   }
 
-  void register_handler(
-      const std::string& url,
-      std::function<HTTPResponse(const HTTPRequest&)> callback) override {
+  void register_handler(const std::string& url, HTTPHandler handler) override {
     std::lock_guard<std::mutex> lock(data_->mutex);
-    data_->handlers[url] = std::move(callback);
+    data_->handlers[url] = adapt(std::move(handler));
   }
 
-  void register_fallback_handler(
-      std::function<HTTPResponse(const HTTPRequest&)> callback) override {
+  void register_fallback_handler(HTTPHandler handler) override {
     std::lock_guard<std::mutex> lock(data_->mutex);
-    data_->fallback_handler = std::move(callback);
+    data_->fallback_handler = adapt(std::move(handler));
   }
 
   void register_handler(
@@ -471,6 +474,16 @@ class HTTPServerImpl : public HTTPServer {
   }
 
  private:
+  static HTTPAsyncHandler adapt(HTTPHandler handler) {
+    if (std::holds_alternative<HTTPSyncHandler>(handler)) {
+      return [sync_h = std::get<HTTPSyncHandler>(std::move(handler))](
+                 const HTTPRequest& req, HTTPResponder respond) {
+        respond(sync_h(req));
+      };
+    }
+    return std::get<HTTPAsyncHandler>(std::move(handler));
+  }
+
   std::shared_ptr<HTTPServerData> data_;
 };
 
