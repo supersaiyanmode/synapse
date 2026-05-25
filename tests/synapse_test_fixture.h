@@ -17,7 +17,11 @@ class SynapseCommonFixture : public ::testing::Test {
   static constexpr int kTestPort = 40789;
 
   void SetUp() override {
-    server_ = std::make_unique<HTTPServer>(&server_scheduler_, kTestPort);
+    server_ = create_http_server(&server_scheduler_, kTestPort);
+    if (!server_) {
+      throw std::runtime_error("Failed to create HTTP server on port " +
+                               std::to_string(kTestPort));
+    }
   }
 
   WebSocketConnection new_connection(const std::string& path,

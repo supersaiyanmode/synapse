@@ -208,10 +208,8 @@ TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
   ASSERT_NE(c.handler, nullptr);
 
   EXPECT_EQ(Exchange(c, "data:secret123"), "data:auth_ok");
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   EXPECT_EQ(Exchange(c, "data:hello"), "data:hello!!");
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   EXPECT_EQ(Exchange(c, "data:world"), "data:world!!");
 }

@@ -14,10 +14,14 @@ int main() {
   const int port = 40789;
   std::atomic<bool> should_exit{false};
 
-  // 1. Setup Server
-  synapse::HTTPServer server(&scheduler, port);
+  // 1. Setup Server using the factory
+  auto server = synapse::create_http_server(&scheduler, port);
+  if (!server) {
+    std::cerr << "[Server] Error: Failed to start server on port " << port;
+    return 1;
+  }
 
-  server.register_handler("/hello", [](const synapse::HTTPRequest& request) {
+  server->register_handler("/hello", [](const synapse::HTTPRequest& request) {
     synapse::HTTPResponse response;
     response.status_code = 200;
     response.headers["Content-Type"] = "text/plain";
@@ -25,7 +29,7 @@ int main() {
     return response;
   });
 
-  server.register_handler(
+  server->register_handler(
       "/exit", [&should_exit](const synapse::HTTPRequest& request) {
         std::cout << "[Server] Exit request received." << std::endl;
         should_exit = true;
@@ -38,7 +42,6 @@ int main() {
   std::cout << "[Server] Running on port " << port << std::endl;
 
   // 2. Setup Client Logic
-  // We use a helper to perform requests sequentially
   auto perform_request = [&](const std::string& path) {
     std::promise<void> p;
     auto f = p.get_future();
@@ -78,10 +81,6 @@ int main() {
     std::cerr << "[Client] Error: /exit request timed out." << std::endl;
     return 1;
   }
-
-  // 3. Wait for server loop to potentially process the exit flag
-  // In this simple example, we can just exit main.
-  // The scheduler and server will be destroyed by RAII.
 
   std::cout << "HTTP Basic Example finished successfully." << std::endl;
   return 0;

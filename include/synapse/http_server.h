@@ -11,27 +11,22 @@
 
 namespace synapse {
 
-namespace impl {
-struct HTTPServerData;
-}  // namespace impl
-
 struct HTTPServer {
-  HTTPServer(Scheduler* scheduler, int port);
-  virtual ~HTTPServer();
+  virtual ~HTTPServer() = default;
 
-  void register_handler(
+  virtual void register_handler(
       const std::string& url,
-      std::function<HTTPResponse(const HTTPRequest&)> callback);
+      std::function<HTTPResponse(const HTTPRequest&)> callback) = 0;
 
-  void register_fallback_handler(
-      std::function<HTTPResponse(const HTTPRequest&)> callback);
+  virtual void register_fallback_handler(
+      std::function<HTTPResponse(const HTTPRequest&)> callback) = 0;
 
-  void register_handler(const std::string& url,
-                        std::unique_ptr<RawWebSocketController> controller);
-
- private:
-  std::shared_ptr<impl::HTTPServerData> data_;
+  virtual void register_handler(
+      const std::string& url,
+      std::unique_ptr<RawWebSocketController> controller) = 0;
 };
+
+std::unique_ptr<HTTPServer> create_http_server(Scheduler* scheduler, int port);
 
 }  // namespace synapse
 

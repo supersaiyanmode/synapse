@@ -13,6 +13,14 @@ namespace synapse {
 static constexpr std::chrono::milliseconds kServiceInterval{1};
 
 namespace impl {
+class WebSocketClient {
+ public:
+  virtual ~WebSocketClient() = default;
+  virtual void send(std::vector<uint8_t> data) = 0;
+};
+}  // namespace impl
+
+namespace {
 
 static constexpr int kHeadersBufferSize = 8192;
 static constexpr int kMaxHeaderSize = 1024;
@@ -22,13 +30,7 @@ struct HTTPConnectionData {
   HTTPResponse response;
 };
 
-class WebSocketClient {
- public:
-  virtual ~WebSocketClient() = default;
-  virtual void send(std::vector<uint8_t> data) = 0;
-};
-
-class WebSocketClientImpl : public WebSocketClient {
+class WebSocketClientImpl : public impl::WebSocketClient {
  public:
   explicit WebSocketClientImpl(lws* wsi) : wsi_(wsi) {}
 
@@ -394,72 +396,92 @@ class LWSHTTPServer {
   std::unordered_map<lws*, WSConnectionData> ws_connections_;
 };
 
-}  // namespace impl
+class HTTPServerImpl : public HTTPServer {
+ public:
+  HTTPServerImpl(Scheduler* scheduler, int port)
+      : data_(std::make_shared<HTTPServerData>()) {
+    data_->port = port;
+    data_->scheduler = scheduler;
 
-HTTPServer::HTTPServer(Scheduler* scheduler, int port)
-    : data_(std::make_shared<impl::HTTPServerData>()) {
-  data_->port = port;
-  data_->scheduler = scheduler;
-  data_->dispatcher = [this](const HTTPRequest& req) {
-    std::lock_guard<std::mutex> lock(data_->mutex);
-    auto it = data_->handlers.find(req.request_uri);
-    if (it != data_->handlers.end()) {
-      return it->second(req);
-    }
-    if (data_->fallback_handler) {
-      return data_->fallback_handler(req);
-    }
-    return HTTPResponse{404, {}, "Not Found"};
-  };
-  data_->server = std::make_unique<impl::LWSHTTPServer>(data_.get());
-
-  if (data_->server->start()) {
-    data_->running = true;
-    struct Loop {
-      std::shared_ptr<impl::HTTPServerData> data;
-      void operator()() {
-        {
-          std::lock_guard<std::mutex> lock(data->mutex);
-          if (!data->running) return;
-        }
-        data->server->service();
-        data->scheduler->schedule(*this, kServiceInterval);
+    std::weak_ptr<HTTPServerData> weak_data = data_;
+    data_->dispatcher = [weak_data](const HTTPRequest& req) {
+      if (auto data = weak_data.lock()) {
+        std::lock_guard<std::mutex> lock(data->mutex);
+        auto it = data->handlers.find(req.request_uri);
+        if (it != data->handlers.end()) return it->second(req);
+        if (data->fallback_handler) return data->fallback_handler(req);
       }
+      return HTTPResponse{404, {}, "Not Found"};
     };
-    data_->scheduler->schedule(Loop{data_}, kServiceInterval);
+    data_->server = std::make_unique<LWSHTTPServer>(data_.get());
   }
-}
 
-HTTPServer::~HTTPServer() {
-  if (data_) {
-    {
-      std::lock_guard<std::mutex> lock(data_->mutex);
-      data_->running = false;
-    }
-    if (data_->server) {
-      data_->server->cancel();
+  ~HTTPServerImpl() override {
+    if (data_) {
+      {
+        std::lock_guard<std::mutex> lock(data_->mutex);
+        data_->running = false;
+      }
+      if (data_->server) {
+        data_->server->cancel();
+      }
     }
   }
-}
 
-void HTTPServer::register_handler(
-    const std::string& url,
-    std::function<HTTPResponse(const HTTPRequest&)> callback) {
-  std::lock_guard<std::mutex> lock(data_->mutex);
-  data_->handlers[url] = std::move(callback);
-}
+  void register_handler(
+      const std::string& url,
+      std::function<HTTPResponse(const HTTPRequest&)> callback) override {
+    std::lock_guard<std::mutex> lock(data_->mutex);
+    data_->handlers[url] = std::move(callback);
+  }
 
-void HTTPServer::register_fallback_handler(
-    std::function<HTTPResponse(const HTTPRequest&)> callback) {
-  std::lock_guard<std::mutex> lock(data_->mutex);
-  data_->fallback_handler = std::move(callback);
-}
+  void register_fallback_handler(
+      std::function<HTTPResponse(const HTTPRequest&)> callback) override {
+    std::lock_guard<std::mutex> lock(data_->mutex);
+    data_->fallback_handler = std::move(callback);
+  }
 
-void HTTPServer::register_handler(
-    const std::string& url,
-    std::unique_ptr<RawWebSocketController> controller) {
-  std::lock_guard<std::mutex> lock(data_->mutex);
-  data_->ws_handlers[url] = std::move(controller);
+  void register_handler(
+      const std::string& url,
+      std::unique_ptr<RawWebSocketController> controller) override {
+    std::lock_guard<std::mutex> lock(data_->mutex);
+    data_->ws_handlers[url] = std::move(controller);
+  }
+
+  bool start() {
+    if (data_->server->start()) {
+      data_->running = true;
+      struct Loop {
+        std::weak_ptr<HTTPServerData> weak_data;
+        void operator()() {
+          if (auto data = weak_data.lock()) {
+            {
+              std::lock_guard<std::mutex> lock(data->mutex);
+              if (!data->running) return;
+            }
+            data->server->service();
+            data->scheduler->schedule(*this, kServiceInterval);
+          }
+        }
+      };
+      data_->scheduler->schedule(Loop{data_}, kServiceInterval);
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  std::shared_ptr<HTTPServerData> data_;
+};
+
+}  // namespace
+
+std::unique_ptr<HTTPServer> create_http_server(Scheduler* scheduler, int port) {
+  auto server = std::make_unique<HTTPServerImpl>(scheduler, port);
+  if (server->start()) {
+    return server;
+  }
+  return nullptr;
 }
 
 }  // namespace synapse
