@@ -1,0 +1,3 @@
+add_executable(http_basic_example http_basic_example.cc)
+target_link_libraries(http_basic_example PRIVATE synapse)
+
