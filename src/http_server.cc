@@ -164,16 +164,22 @@ class LWSHTTPServer {
         request.method = HTTPMethod::Get;
 
         for (int n = 0;; n++) {
-          const unsigned char* name = lws_token_to_string((lws_token_indexes)n);
-          if (!name) break;
+          const unsigned char* token_name =
+              lws_token_to_string((lws_token_indexes)n);
+          if (!token_name) break;
           int hlen = lws_hdr_total_length(wsi, (lws_token_indexes)n);
           if (hlen > 0) {
+            std::string name(reinterpret_cast<const char*>(token_name));
+            while (!name.empty() &&
+                   (std::isspace(name.back()) || name.back() == ':')) {
+              name.pop_back();
+            }
+            std::transform(name.begin(), name.end(), name.begin(), ::tolower);
+
             std::string value;
-            int buffer_size = std::min(hlen + 1, kMaxHeaderSize);
-            value.resize(buffer_size);
-            lws_hdr_copy(wsi, value.data(), buffer_size, (lws_token_indexes)n);
-            request.headers[reinterpret_cast<const char*>(name)] =
-                std::move(value);
+            value.resize(hlen + 1);
+            lws_hdr_copy(wsi, value.data(), hlen + 1, (lws_token_indexes)n);
+            request.headers[std::move(name)] = std::move(value);
           }
         }
 
