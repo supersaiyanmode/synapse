@@ -480,6 +480,14 @@ class HTTPServerImpl : public HTTPServer {
                  const HTTPRequest& req, HTTPResponder respond) {
         respond(sync_h(req));
       };
+    } else if (std::holds_alternative<std::unique_ptr<HTTPController>>(
+                   handler)) {
+      std::shared_ptr<HTTPController> controller =
+          std::get<std::unique_ptr<HTTPController>>(std::move(handler));
+      return [controller = std::move(controller)](HTTPRequest req,
+                                                  HTTPResponder respond) {
+        controller->on_request(std::move(req), std::move(respond));
+      };
     }
     return std::get<HTTPAsyncHandler>(std::move(handler));
   }

@@ -13,9 +13,17 @@
 namespace synapse {
 
 using HTTPResponder = std::function<void(HTTPResponse)>;
-using HTTPAsyncHandler = std::function<void(const HTTPRequest&, HTTPResponder)>;
+
+struct HTTPController {
+  virtual ~HTTPController() = default;
+
+  virtual void on_request(HTTPRequest, HTTPResponder) = 0;
+};
+
+using HTTPAsyncHandler = std::function<void(HTTPRequest, HTTPResponder)>;
 using HTTPSyncHandler = std::function<HTTPResponse(const HTTPRequest&)>;
-using HTTPHandler = std::variant<HTTPSyncHandler, HTTPAsyncHandler>;
+using HTTPHandler = std::variant<HTTPSyncHandler, HTTPAsyncHandler,
+                                 std::unique_ptr<HTTPController>>;
 
 struct HTTPServer {
   virtual ~HTTPServer() = default;
