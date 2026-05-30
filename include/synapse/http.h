@@ -13,6 +13,9 @@ enum class HTTPMethod {
   Post,
   Put,
   Delete,
+  Patch,
+  Options,
+  Head,
 };
 
 using HTTPBody = std::variant<std::string, std::pair<const char*, std::size_t>>;

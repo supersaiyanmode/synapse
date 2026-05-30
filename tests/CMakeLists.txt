@@ -9,8 +9,9 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(synapse_tests
     test_main.cpp
-    http_server_test.cc
     http_client_test.cc
+    http_server_test.cc
+    http_pipeline_test.cc
     websocket_test.cc
     websocket_pipeline_test.cc
 )

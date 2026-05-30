@@ -1,5 +1,6 @@
 #include <libwebsockets.h>
 #include <synapse/http_client.h>
+#include <synapse/http_utils.h>
 
 #include <cstring>
 #include <memory>
@@ -71,6 +72,15 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
       case HTTPMethod::Delete:
         connect_info_.method = "DELETE";
         break;
+      case HTTPMethod::Patch:
+        connect_info_.method = "PATCH";
+        break;
+      case HTTPMethod::Options:
+        connect_info_.method = "OPTIONS";
+        break;
+      case HTTPMethod::Head:
+        connect_info_.method = "HEAD";
+        break;
       default:
         connect_info_.method = "GET";
         break;
@@ -125,6 +135,29 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
       case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
         unsigned char** p = reinterpret_cast<unsigned char**>(in);
         unsigned char* end = (*p) + len - 1;
+
+        size_t body_size = 0;
+        if (std::holds_alternative<std::string>(req_.body)) {
+          body_size = std::get<std::string>(req_.body).size();
+        } else {
+          body_size =
+              std::get<std::pair<const char*, size_t>>(req_.body).second;
+        }
+
+        if (body_size > 0) {
+          lws_client_http_body_pending(wsi, 1);
+          if (req_.headers.find("content-length") == req_.headers.end()) {
+            std::string slen = std::to_string(body_size);
+            if (lws_add_http_header_by_token(
+                    wsi, WSI_TOKEN_HTTP_CONTENT_LENGTH,
+                    reinterpret_cast<const unsigned char*>(slen.c_str()),
+                    slen.size(), p, end)) {
+              active_ = false;
+              return -1;
+            }
+          }
+        }
+
         for (const auto& [key, value] : req_.headers) {
           if (lws_add_http_header_by_name(
                   wsi, reinterpret_cast<const unsigned char*>(key.c_str()),
@@ -139,6 +172,7 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
 
       case LWS_CALLBACK_ESTABLISHED_CLIENT_HTTP:
         resp_.status_code = lws_http_client_http_response(wsi);
+        impl::parse_lws_headers(wsi, resp_.headers);
         break;
 
       case LWS_CALLBACK_CLOSED_CLIENT_HTTP:
@@ -170,6 +204,7 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
             active_ = false;
             return -1;
           }
+          lws_client_http_body_pending(wsi, 0);
         }
         return 0;
       }
