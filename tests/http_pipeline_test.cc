@@ -1,12 +1,12 @@
-#include <synapse/http_pipeline.h>
 #include <synapse/http_client.h>
+#include <synapse/http_pipeline.h>
 #include <synapse/threaded_scheduler.h>
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <string>
 #include <vector>
-#include <algorithm>
 
 #include "synapse_test_fixture.h"
 
@@ -37,8 +37,9 @@ struct HTTPAuthMiddleware {
   template <typename Next>
   void postprocess_response(HTTPContext* ctx, HTTPResponse res, Next next) {
     if (ctx->authorized) {
-        // Use a standard header (Location) for testing so the client can extract it easily via tokens.
-        res.headers["location"] = "http://auth_success";
+      // Use a standard header (Location) for testing so the client can extract
+      // it easily via tokens.
+      res.headers["location"] = "http://auth_success";
     }
     next(std::move(res));
   }
@@ -51,10 +52,10 @@ struct HTTPTransformMiddleware {
                           Respond) {
     auto it = req.headers.find("referer");
     if (it != req.headers.end()) {
-        std::string s = it->second;
-        std::transform(s.begin(), s.end(), s.begin(), 
-                       [](unsigned char c){ return std::toupper(c); });
-        req.headers["referer"] = std::move(s);
+      std::string s = it->second;
+      std::transform(s.begin(), s.end(), s.begin(),
+                     [](unsigned char c) { return std::toupper(c); });
+      req.headers["referer"] = std::move(s);
     }
     next(std::move(req));
   }
@@ -91,9 +92,9 @@ class HTTPPipelineTest : public SynapseCommonFixture {
   void SetUp() override {
     SynapseCommonFixture::SetUp();
     ctx_.api_key = "secret_key";
-    
-    // Register the pipeline using the factory helper
-    server_->register_handler("/api", make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
+
+    server_->register_handler(
+        "/api", make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
   }
 
   HTTPResponse ExecuteRequest(const std::string& key, const std::string& data) {
@@ -107,13 +108,12 @@ class HTTPPipelineTest : public SynapseCommonFixture {
       req.headers["authorization"] = key;
     }
     if (!data.empty()) {
-        req.headers["referer"] = data;
+      req.headers["referer"] = data;
     }
 
-    open_http(&client_scheduler_, std::move(req),
-              [&promise](const HTTPResponse& resp) {
-                promise.set_value(resp);
-              });
+    open_http(
+        &client_scheduler_, std::move(req),
+        [&promise](const HTTPResponse& resp) { promise.set_value(resp); });
 
     if (future.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
       return {504, {}, std::string("Timeout")};
@@ -134,12 +134,14 @@ TEST_F(HTTPPipelineTest, Unauthorized) {
 TEST_F(HTTPPipelineTest, SuccessfulFlow) {
   auto res = ExecuteRequest("secret_key", "hello synapse");
   EXPECT_EQ(res.status_code, 200);
-  
-  // Verify data was transformed by middleware (uppercased) and handled by business logic
+
+  // Verify data was transformed by middleware (uppercased) and handled by
+  // business logic
   ASSERT_TRUE(std::holds_alternative<std::string>(res.body));
   EXPECT_EQ(std::get<std::string>(res.body), "Echo: HELLO SYNAPSE");
-  
-  // Verify backward path added the header (normalization in server makes it lowercase)
+
+  // Verify backward path added the header (normalization in server makes it
+  // lowercase)
   EXPECT_EQ(res.headers["location"], "http://auth_success");
 }
 

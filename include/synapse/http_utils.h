@@ -21,15 +21,18 @@ inline void parse_lws_headers(
 
     int hlen = lws_hdr_total_length(wsi, (lws_token_indexes)n);
     if (hlen <= 0) {
-      return;
+      continue;
     }
 
     std::string name(reinterpret_cast<const char*>(token_name));
 
-    while (!name.empty() && std::isspace(name.back())) name.pop_back();
+    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
+      name.pop_back();
     if (!name.empty() && name.back() == ':') name.pop_back();
-    while (!name.empty() && std::isspace(name.back())) name.pop_back();
-    std::transform(name.begin(), name.end(), name.begin(), std::tolower);
+    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
+      name.pop_back();
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
 
     std::string value;
     value.resize(hlen);
