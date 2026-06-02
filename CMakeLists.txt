@@ -23,6 +23,7 @@ add_library(synapse
     src/threaded_scheduler.cc
     src/http_client.cc
     src/websocket.cc
+    src/udp.cc
 )
 
 target_compile_features(synapse PUBLIC cxx_std_17)
