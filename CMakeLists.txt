@@ -18,29 +18,58 @@ if(TARGET websockets)
   target_compile_options(websockets PRIVATE -Wno-error=discarded-qualifiers)
 endif()
 
-add_library(synapse
-    src/http_server.cc
+add_library(synapse_core
     src/threaded_scheduler.cc
-    src/http_client.cc
-    src/websocket.cc
-    src/udp.cc
 )
-
-target_compile_features(synapse PUBLIC cxx_std_17)
-set_target_properties(synapse PROPERTIES
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-)
-
-target_link_libraries(synapse
-    PUBLIC
-        websockets
-)
-
-target_include_directories(synapse
+target_compile_features(synapse_core PUBLIC cxx_std_17)
+target_include_directories(synapse_core
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:include>
+)
+
+add_library(synapse_http_client
+    src/http_client.cc
+)
+target_link_libraries(synapse_http_client
+    PUBLIC
+        synapse_core
+        websockets
+)
+
+add_library(synapse_http_server
+    src/http_server.cc
+)
+target_link_libraries(synapse_http_server
+    PUBLIC
+        synapse_core
+        websockets
+)
+
+add_library(synapse_websocket_client
+    src/websocket.cc
+)
+target_link_libraries(synapse_websocket_client
+    PUBLIC
+        synapse_core
+        websockets
+)
+
+add_library(synapse_udp
+    src/udp.cc
+)
+target_link_libraries(synapse_udp
+    PUBLIC
+        synapse_core
+        websockets
+)
+
+add_library(synapse INTERFACE)
+target_link_libraries(synapse INTERFACE
+    synapse_http_client
+    synapse_http_server
+    synapse_websocket_client
+    synapse_udp
 )
 
 if(SYNAPSE_BUILD_TESTS)
@@ -48,6 +77,6 @@ if(SYNAPSE_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-if (BUILD_SYNAPSE_EXAMPLES)
+if (SYNAPSE_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()

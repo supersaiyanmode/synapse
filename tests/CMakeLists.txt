@@ -24,8 +24,12 @@ set_target_properties(synapse_tests PROPERTIES
 )
 
 target_link_libraries(synapse_tests
-    GTest::gtest_main
-    synapse
+    PRIVATE
+        GTest::gtest_main
+        synapse_http_client
+        synapse_http_server
+        synapse_websocket_client
+        synapse_udp
 )
 
 include(GoogleTest)
