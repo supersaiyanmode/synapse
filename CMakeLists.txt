@@ -64,12 +64,21 @@ target_link_libraries(synapse_udp
         websockets
 )
 
+add_library(synapse_rle
+    src/components/rle.cc
+)
+target_link_libraries(synapse_rle
+    PUBLIC
+        synapse_core
+)
+
 add_library(synapse INTERFACE)
 target_link_libraries(synapse INTERFACE
     synapse_http_client
     synapse_http_server
     synapse_websocket_client
     synapse_udp
+    synapse_rle
 )
 
 if(SYNAPSE_BUILD_TESTS)
