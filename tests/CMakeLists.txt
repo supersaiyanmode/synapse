@@ -15,6 +15,7 @@ add_executable(synapse_tests
     websocket_test.cc
     websocket_pipeline_test.cc
     udp_test.cc
+    rle_test.cc
 )
 
 target_compile_features(synapse_tests PRIVATE cxx_std_17)
@@ -30,6 +31,7 @@ target_link_libraries(synapse_tests
         synapse_http_server
         synapse_websocket_client
         synapse_udp
+        synapse_rle
 )
 
 include(GoogleTest)
