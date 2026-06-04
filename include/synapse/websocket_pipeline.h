@@ -43,6 +43,12 @@ class PipelineHandler : public WebSocketConnectionHandler {
     impl::forward<0, Context, FullStepsTuple>(ctx_, steps_, std::move(data));
   }
 
+  template <typename Input>
+  void send_data(Input&& data) {
+    impl::backward<sizeof...(Steps) + 1, Context, FullStepsTuple>(
+        ctx_, steps_, std::forward<Input>(data));
+  }
+
  protected:
   Context* ctx_;
   FullStepsTuple steps_;

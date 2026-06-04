@@ -79,13 +79,15 @@ struct Auth {
   bool auth_done = false;
 };
 
-class PipelineClientHandler : public WebSocketConnectionHandler {
+class PipelineClientHandler
+    : public PipelineHandler<PipelineClientHandler, ConnectionContext,
+                             StringConverter> {
  public:
   explicit PipelineClientHandler(WebSocketConnection conn)
-      : WebSocketConnectionHandler(std::move(conn)) {}
+      : PipelineHandler(std::move(conn), &owned_ctx_) {}
 
-  void on_data(std::vector<uint8_t> data) override {
-    std::string msg(data.begin(), data.end());
+  template <typename Respond>
+  void handle(std::string msg, Respond) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (promises_.empty()) {
       responses_.push_back(std::move(msg));
@@ -105,12 +107,13 @@ class PipelineClientHandler : public WebSocketConnectionHandler {
     }
   }
 
-  void send_raw(std::vector<uint8_t> data) { conn_.send(std::move(data)); }
+  void send_raw(std::vector<uint8_t> data) { this->conn_.send(std::move(data)); }
 
  private:
   std::mutex mutex_;
   std::queue<std::shared_ptr<std::promise<std::string>>> promises_;
   std::deque<std::string> responses_;
+  ConnectionContext owned_ctx_;
 };
 
 class TestPipelineHandler
@@ -155,14 +158,19 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
     return {handler};
   }
 
-  std::string Exchange(Connection& c, const std::string& input) {
+  std::string Exchange(Connection& c, const std::string& input,
+                       bool raw = false) {
     if (!c.handler) return "NO_HANDLER";
 
     auto promise = std::make_shared<std::promise<std::string>>();
     auto future = promise->get_future();
 
     c.handler->expect_response(promise);
-    c.handler->send_raw({input.begin(), input.end()});
+    if (raw) {
+      c.handler->send_raw({input.begin(), input.end()});
+    } else {
+      c.handler->send_data(input);
+    }
 
     if (future.wait_for(std::chrono::seconds(10)) !=
         std::future_status::ready) {
@@ -176,7 +184,8 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
 TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
   auto c = Connect();
   ASSERT_NE(c.handler, nullptr);
-  EXPECT_EQ(Exchange(c, "bad_format"), "error:bad_format");
+  // Send "bad_format" RAW to bypass any client-side formatting and hit the server's extractor logic
+  EXPECT_EQ(Exchange(c, "bad_format", true), "error:bad_format");
 }
 
 TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
