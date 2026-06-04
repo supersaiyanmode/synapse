@@ -201,13 +201,12 @@ void WebSocketController::on_data(WebSocketConnection conn,
   }
 }
 
-WebSocketConnection open_websocket(
+void open_websocket(
     Scheduler* scheduler, const std::string& url,
     WebSocketConnectionFactory factory) {
   auto client = std::make_shared<impl::LWSWebSocketClient>(
       scheduler, url, std::move(factory));
   client->service();
-  return WebSocketConnection(client);
 }
 
 }  // namespace synapse

@@ -70,7 +70,7 @@ struct WebSocketController : public RawWebSocketController {
       handlers_;
 };
 
-WebSocketConnection open_websocket(
+void open_websocket(
     Scheduler* scheduler, const std::string& url,
     WebSocketConnectionFactory factory);
 

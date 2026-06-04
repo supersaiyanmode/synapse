@@ -34,6 +34,8 @@ class ClientHandler : public WebSocketConnectionHandler {
     promise_.set_value(msg);
   }
 
+  void send(std::vector<uint8_t> data) { conn_.send(std::move(data)); }
+
  private:
   std::promise<std::string>& promise_;
   std::promise<void>& connect_promise_;
@@ -48,13 +50,17 @@ TEST_F(WebSocketTest, EndToEndEcho) {
 
   std::promise<std::string> promise;
   auto future = promise.get_future();
+  std::promise<ClientHandler*> client_promise;
+  auto client_future = client_promise.get_future();
   std::promise<void> connect_promise;
   auto connect_future = connect_promise.get_future();
 
-  WebSocketConnection conn = new_connection(
-      "/ws_echo", [&promise, &connect_promise](WebSocketConnection conn) {
-        return std::make_unique<ClientHandler>(std::move(conn), promise,
-                                               connect_promise);
+  new_connection(
+      "/ws_echo", [&promise, &connect_promise, &client_promise](WebSocketConnection conn) {
+        auto handler = std::make_unique<ClientHandler>(std::move(conn), promise,
+                                                       connect_promise);
+        client_promise.set_value(handler.get());
+        return handler;
       });
 
   // Wait for connection
@@ -62,10 +68,12 @@ TEST_F(WebSocketTest, EndToEndEcho) {
   ASSERT_EQ(connect_status, std::future_status::ready)
       << "WebSocket connection timed out";
 
+  auto* client = client_future.get();
+
   std::string test_msg = "synapse_websocket_ok";
   std::vector<uint8_t> data(test_msg.begin(), test_msg.end());
 
-  conn.send(std::move(data));
+  client->send(std::move(data));
 
   auto status = future.wait_for(std::chrono::seconds(2));
 

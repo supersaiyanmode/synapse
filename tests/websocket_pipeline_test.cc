@@ -108,6 +108,8 @@ class PipelineClientHandler : public WebSocketConnectionHandler {
     }
   }
 
+  void send_raw(std::vector<uint8_t> data) { conn_.send(std::move(data)); }
+
  private:
   std::mutex mutex_;
   std::queue<std::shared_ptr<std::promise<std::string>>> promises_;
@@ -144,7 +146,6 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
   }
 
   struct Connection {
-    WebSocketConnection conn;
     PipelineClientHandler* handler;
   };
 
@@ -153,7 +154,7 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
         std::make_shared<std::promise<PipelineClientHandler*>>();
     auto pointer_future = pointer_promise->get_future();
 
-    WebSocketConnection conn = new_connection(
+    new_connection(
         "/pipeline", [pointer_promise](WebSocketConnection conn) {
           return std::make_unique<PipelineClientHandler>(std::move(conn),
                                                          *pointer_promise);
@@ -161,10 +162,10 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
 
     if (pointer_future.wait_for(std::chrono::seconds(5)) !=
         std::future_status::ready) {
-      return {WebSocketConnection(), nullptr};
+      return {nullptr};
     }
 
-    return {std::move(conn), pointer_future.get()};
+    return {pointer_future.get()};
   }
 
   std::string Exchange(Connection& c, const std::string& input) {
@@ -174,7 +175,7 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
     auto future = promise->get_future();
 
     c.handler->expect_response(promise);
-    c.conn.send({input.begin(), input.end()});
+    c.handler->send_raw({input.begin(), input.end()});
 
     if (future.wait_for(std::chrono::seconds(10)) !=
         std::future_status::ready) {
