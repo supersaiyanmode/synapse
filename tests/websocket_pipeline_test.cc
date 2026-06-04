@@ -81,11 +81,8 @@ struct Auth {
 
 class PipelineClientHandler : public WebSocketConnectionHandler {
  public:
-  PipelineClientHandler(WebSocketConnection conn,
-                        std::promise<PipelineClientHandler*>& pointer_promise)
-      : WebSocketConnectionHandler(std::move(conn)) {
-    pointer_promise.set_value(this);
-  }
+  explicit PipelineClientHandler(WebSocketConnection conn)
+      : WebSocketConnectionHandler(std::move(conn)) {}
 
   void on_data(std::vector<uint8_t> data) override {
     std::string msg(data.begin(), data.end());
@@ -150,22 +147,12 @@ class PipelineIntegrationTest : public SynapseCommonFixture {
   };
 
   Connection Connect() {
-    auto pointer_promise =
-        std::make_shared<std::promise<PipelineClientHandler*>>();
-    auto pointer_future = pointer_promise->get_future();
-
-    new_connection(
-        "/pipeline", [pointer_promise](WebSocketConnection conn) {
-          return std::make_unique<PipelineClientHandler>(std::move(conn),
-                                                         *pointer_promise);
+    auto* handler = connect<PipelineClientHandler>(
+        "/pipeline", [](WebSocketConnection conn) {
+          return std::make_unique<PipelineClientHandler>(std::move(conn));
         });
 
-    if (pointer_future.wait_for(std::chrono::seconds(5)) !=
-        std::future_status::ready) {
-      return {nullptr};
-    }
-
-    return {pointer_future.get()};
+    return {handler};
   }
 
   std::string Exchange(Connection& c, const std::string& input) {

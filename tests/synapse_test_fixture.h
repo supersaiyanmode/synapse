@@ -30,6 +30,28 @@ class SynapseCommonFixture : public ::testing::Test {
     open_websocket(&client_scheduler_, url, std::move(factory));
   }
 
+  template <typename HandlerType>
+  HandlerType* connect(
+      const std::string& path,
+      std::function<std::unique_ptr<HandlerType>(WebSocketConnection)>
+          factory) {
+    auto p = std::make_shared<std::promise<HandlerType*>>();
+    auto f = p->get_future();
+
+    new_connection(path, [p, factory = std::move(factory)](
+                             WebSocketConnection conn) mutable {
+      auto h = factory(std::move(conn));
+      auto* ptr = h.get();
+      p->set_value(ptr);
+      return h;
+    });
+
+    if (f.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+      return nullptr;
+    }
+    return f.get();
+  }
+
   ThreadedScheduler server_scheduler_;
   ThreadedScheduler client_scheduler_;
   std::unique_ptr<HTTPServer> server_;
