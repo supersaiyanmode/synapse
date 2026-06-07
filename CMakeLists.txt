@@ -20,6 +20,7 @@ endif()
 
 add_library(synapse_core
     src/threaded_scheduler.cc
+    src/websocket_common.cc
 )
 target_compile_features(synapse_core PUBLIC cxx_std_17)
 target_include_directories(synapse_core

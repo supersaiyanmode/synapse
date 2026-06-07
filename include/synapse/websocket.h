@@ -13,8 +13,12 @@
 namespace synapse {
 
 namespace impl {
-class WebSocketClient;
-}
+class WebSocketClient {
+ public:
+  virtual ~WebSocketClient() = default;
+  virtual void send(std::vector<uint8_t> data) = 0;
+};
+}  // namespace impl
 
 class WebSocketConnection {
  public:

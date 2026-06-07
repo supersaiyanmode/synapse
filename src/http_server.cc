@@ -13,14 +13,6 @@ namespace synapse {
 
 static constexpr std::chrono::milliseconds kServiceInterval{1};
 
-namespace impl {
-class WebSocketClient {
- public:
-  virtual ~WebSocketClient() = default;
-  virtual void send(std::vector<uint8_t> data) = 0;
-};
-}  // namespace impl
-
 namespace {
 
 static constexpr int kHeadersBufferSize = 8192;
