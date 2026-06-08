@@ -1,14 +1,8 @@
-#include <synapse/http_client.h>
+#include <gtest/gtest.h>
 #include <synapse/http_pipeline.h>
-#include <synapse/threaded_scheduler.h>
 
 #include <algorithm>
-#include <chrono>
-#include <future>
 #include <string>
-#include <vector>
-
-#include "synapse_test_fixture.h"
 
 namespace synapse {
 
@@ -67,11 +61,14 @@ struct HTTPTransformMiddleware {
 };
 
 class TestHTTPPipelineHandler
-    : public HTTPPipelineHandler<TestHTTPPipelineHandler, HTTPContext,
-                                 HTTPAuthMiddleware, HTTPTransformMiddleware> {
+    : public PipelineHandler<TestHTTPPipelineHandler, HTTPContext, HTTPResponse,
+                             HTTPAuthMiddleware, HTTPTransformMiddleware> {
  public:
-  explicit TestHTTPPipelineHandler(HTTPContext* ctx)
-      : HTTPPipelineHandler(ctx) {}
+  TestHTTPPipelineHandler(HTTPContext* ctx,
+                          std::function<void(HTTPResponse)> final_out = {})
+      : PipelineHandler<TestHTTPPipelineHandler, HTTPContext, HTTPResponse,
+                        HTTPAuthMiddleware, HTTPTransformMiddleware>(
+            ctx, std::move(final_out)) {}
 
   template <typename Respond>
   void handle(HTTPRequest req, Respond respond) {
@@ -87,62 +84,54 @@ class TestHTTPPipelineHandler
   }
 };
 
-class HTTPPipelineTest : public SynapseCommonFixture {
+class HTTPPipelineTest : public ::testing::Test {
  protected:
-  void SetUp() override {
-    SynapseCommonFixture::SetUp();
-    ctx_.api_key = "secret_key";
-
-    server_->register_handler(
-        "/api", make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
-  }
-
-  HTTPResponse ExecuteRequest(const std::string& key, const std::string& data) {
-    std::promise<HTTPResponse> promise;
-    auto future = promise.get_future();
-
-    HTTPRequest req;
-    req.method = HTTPMethod::Get;
-    req.request_uri = "http://127.0.0.1:" + std::to_string(kTestPort) + "/api";
-    if (!key.empty()) {
-      req.headers["authorization"] = key;
-    }
-    if (!data.empty()) {
-      req.headers["referer"] = data;
-    }
-
-    open_http(
-        &client_scheduler_, std::move(req),
-        [&promise](const HTTPResponse& resp) { promise.set_value(resp); });
-
-    if (future.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
-      return {504, {}, std::string("Timeout")};
-    }
-    return future.get();
-  }
+  void SetUp() override { ctx_.api_key = "secret_key"; }
 
   HTTPContext ctx_;
 };
 
 TEST_F(HTTPPipelineTest, Unauthorized) {
-  auto res = ExecuteRequest("wrong_key", "hello");
-  EXPECT_EQ(res.status_code, 401);
-  ASSERT_TRUE(std::holds_alternative<std::string>(res.body));
-  EXPECT_EQ(std::get<std::string>(res.body), "Unauthorized");
+  HTTPResponse final_response;
+  TestHTTPPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+    final_response = std::move(res);
+  });
+  HTTPRequest req;
+  req.method = HTTPMethod::Get;
+  req.request_uri = "/api";
+  req.headers["authorization"] = "wrong_key";
+  req.headers["referer"] = "hello";
+
+  handler.on_data(std::move(req));
+
+  EXPECT_EQ(final_response.status_code, 401);
+  ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
+  EXPECT_EQ(std::get<std::string>(final_response.body), "Unauthorized");
 }
 
 TEST_F(HTTPPipelineTest, SuccessfulFlow) {
-  auto res = ExecuteRequest("secret_key", "hello synapse");
-  EXPECT_EQ(res.status_code, 200);
+  HTTPResponse final_response;
+  TestHTTPPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+    final_response = std::move(res);
+  });
+  HTTPRequest req;
+  req.method = HTTPMethod::Get;
+  req.request_uri = "/api";
+  req.headers["authorization"] = "secret_key";
+  req.headers["referer"] = "hello synapse";
+
+  handler.on_data(std::move(req));
+
+  EXPECT_EQ(final_response.status_code, 200);
 
   // Verify data was transformed by middleware (uppercased) and handled by
   // business logic
-  ASSERT_TRUE(std::holds_alternative<std::string>(res.body));
-  EXPECT_EQ(std::get<std::string>(res.body), "Echo: HELLO SYNAPSE");
+  ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
+  EXPECT_EQ(std::get<std::string>(final_response.body), "Echo: HELLO SYNAPSE");
 
   // Verify backward path added the header (normalization in server makes it
   // lowercase)
-  EXPECT_EQ(res.headers["location"], "http://auth_success");
+  EXPECT_EQ(final_response.headers["location"], "http://auth_success");
 }
 
 }  // namespace synapse

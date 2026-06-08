@@ -4,55 +4,41 @@
 #include <synapse/pipeline.h>
 #include <synapse/websocket.h>
 
+#include <functional>
+#include <memory>
 #include <vector>
 
 namespace synapse {
-namespace impl {
 
-struct OutermostMiddleware {
-  template <typename Context, typename Input, typename Next, typename Respond>
-  void preprocess_request(Context* ctx, Input&& data, Next next, Respond) {
-    next(std::forward<Input>(data));
-  }
-
-  template <typename Context, typename Input, typename Next>
-  void postprocess_response(Context* ctx, Input&& data, Next) {
-    std::vector<uint8_t> bytes(data.begin(), data.end());
-    conn->send(std::move(bytes));
-  }
-
-  WebSocketConnection* conn;
-};
-
-}  // namespace impl
-
-template <typename Derived, typename Context, typename... Steps>
-class PipelineHandler : public WebSocketConnectionHandler {
+template <typename PipelineType>
+class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
  public:
-  using FullStepsTuple = std::tuple<impl::OutermostMiddleware, Steps...,
-                                    impl::InnermostMiddleware<Derived>>;
-
-  explicit PipelineHandler(WebSocketConnection conn, Context* ctx)
-      : WebSocketConnectionHandler(std::move(conn)), ctx_(ctx), steps_() {
-    std::get<0>(steps_).conn = &conn_;
-    std::get<sizeof...(Steps) + 1>(steps_).handler =
-        static_cast<Derived*>(this);
-  }
+  WebSocketPipelineWrapper(WebSocketConnection conn,
+                           std::unique_ptr<PipelineType> pipeline)
+      : WebSocketConnectionHandler(conn),
+        conn_(std::move(conn)),
+        pipeline_(std::move(pipeline)) {}
 
   void on_data(std::vector<uint8_t> data) override {
-    impl::forward<0, Context, FullStepsTuple>(ctx_, steps_, std::move(data));
+    pipeline_->on_data(std::move(data));
   }
 
-  template <typename Input>
-  void send_data(Input&& data) {
-    impl::backward<sizeof...(Steps) + 1, Context, FullStepsTuple>(
-        ctx_, steps_, std::forward<Input>(data));
-  }
+  WebSocketConnection conn_;
 
- protected:
-  Context* ctx_;
-  FullStepsTuple steps_;
+ private:
+  std::unique_ptr<PipelineType> pipeline_;
 };
+
+template <typename PipelineType, typename Factory>
+auto wrap_websocket_pipeline(Factory factory) {
+  return [factory = std::move(factory)](WebSocketConnection conn) {
+    auto callback = [conn](std::vector<uint8_t> data) {
+      conn.send(std::move(data));
+    };
+    return std::make_unique<WebSocketPipelineWrapper<PipelineType>>(
+        conn, factory(std::move(callback)));
+  };
+}
 
 }  // namespace synapse
 

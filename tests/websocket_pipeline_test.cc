@@ -1,4 +1,5 @@
-#include <synapse/websocket_pipeline.h>
+#include <gtest/gtest.h>
+#include <synapse/pipeline.h>
 
 #include <chrono>
 #include <deque>
@@ -7,8 +8,6 @@
 #include <queue>
 #include <string>
 #include <vector>
-
-#include "synapse_test_fixture.h"
 
 namespace synapse {
 
@@ -81,10 +80,13 @@ struct Auth {
 
 class PipelineClientHandler
     : public PipelineHandler<PipelineClientHandler, ConnectionContext,
-                             StringConverter> {
+                             std::vector<uint8_t>, StringConverter> {
  public:
-  explicit PipelineClientHandler(WebSocketConnection conn)
-      : PipelineHandler(std::move(conn), &owned_ctx_) {}
+  using ContextType = ConnectionContext;
+  PipelineClientHandler(std::function<void(std::vector<uint8_t>)> out)
+      : PipelineHandler<PipelineClientHandler, ConnectionContext,
+                        std::vector<uint8_t>, StringConverter>(
+            &owned_ctx_, std::move(out)) {}
 
   template <typename Respond>
   void handle(std::string msg, Respond) {
@@ -107,8 +109,6 @@ class PipelineClientHandler
     }
   }
 
-  void send_raw(std::vector<uint8_t> data) { this->conn_.send(std::move(data)); }
-
  private:
   std::mutex mutex_;
   std::queue<std::shared_ptr<std::promise<std::string>>> promises_;
@@ -118,10 +118,14 @@ class PipelineClientHandler
 
 class TestPipelineHandler
     : public PipelineHandler<TestPipelineHandler, ConnectionContext,
-                             StringConverter, DataExtractor, Auth> {
+                             std::vector<uint8_t>, StringConverter,
+                             DataExtractor, Auth> {
  public:
-  explicit TestPipelineHandler(WebSocketConnection conn)
-      : PipelineHandler(std::move(conn), &owned_ctx_) {
+  using ContextType = ConnectionContext;
+  TestPipelineHandler(std::function<void(std::vector<uint8_t>)> out)
+      : PipelineHandler<TestPipelineHandler, ConnectionContext,
+                        std::vector<uint8_t>, StringConverter, DataExtractor,
+                        Auth>(&owned_ctx_, std::move(out)) {
     owned_ctx_.auth = "secret123";
   }
 
@@ -134,81 +138,61 @@ class TestPipelineHandler
   ConnectionContext owned_ctx_;
 };
 
-class PipelineIntegrationTest : public SynapseCommonFixture {
- protected:
-  void SetUp() override {
-    SynapseCommonFixture::SetUp();
-    server_->register_handler(
-        "/pipeline",
-        std::make_unique<WebSocketController>([](WebSocketConnection conn) {
-          return std::make_unique<TestPipelineHandler>(std::move(conn));
-        }));
-  }
-
-  struct Connection {
-    PipelineClientHandler* handler;
-  };
-
-  Connection Connect() {
-    auto* handler = connect<PipelineClientHandler>(
-        "/pipeline", [](WebSocketConnection conn) {
-          return std::make_unique<PipelineClientHandler>(std::move(conn));
-        });
-
-    return {handler};
-  }
-
-  std::string Exchange(Connection& c, const std::string& input,
-                       bool raw = false) {
-    if (!c.handler) return "NO_HANDLER";
-
-    auto promise = std::make_shared<std::promise<std::string>>();
-    auto future = promise->get_future();
-
-    c.handler->expect_response(promise);
-    if (raw) {
-      c.handler->send_raw({input.begin(), input.end()});
-    } else {
-      c.handler->send_data(input);
-    }
-
-    if (future.wait_for(std::chrono::seconds(10)) !=
-        std::future_status::ready) {
-      return "TIMEOUT_RESPONSE";
-    }
-
-    return future.get();
-  }
-};
+class PipelineIntegrationTest : public ::testing::Test {};
 
 TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
-  // Send "bad_format" RAW to bypass any client-side formatting and hit the server's extractor logic
-  EXPECT_EQ(Exchange(c, "bad_format", true), "error:bad_format");
+  std::string response_str;
+  TestPipelineHandler handler([&response_str](std::vector<uint8_t> data) {
+    response_str = std::string(data.begin(), data.end());
+  });
+
+  std::string input = "bad_format";
+  handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
+  EXPECT_EQ(response_str, "error:bad_format");
 }
 
 TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
-  EXPECT_EQ(Exchange(c, "data:wrong"), "data:bad_auth");
+  std::string response_str;
+  TestPipelineHandler handler([&response_str](std::vector<uint8_t> data) {
+    response_str = std::string(data.begin(), data.end());
+  });
+
+  std::string input = "data:wrong";
+  handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
+  EXPECT_EQ(response_str, "data:bad_auth");
 }
 
 TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
-  EXPECT_EQ(Exchange(c, "data:secret123"), "data:auth_ok");
+  std::string response_str;
+  TestPipelineHandler handler([&response_str](std::vector<uint8_t> data) {
+    response_str = std::string(data.begin(), data.end());
+  });
+
+  std::string input = "data:secret123";
+  handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
+  EXPECT_EQ(response_str, "data:auth_ok");
 }
 
 TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
+  std::vector<std::string> responses;
+  TestPipelineHandler handler([&responses](std::vector<uint8_t> data) {
+    responses.push_back(std::string(data.begin(), data.end()));
+  });
 
-  EXPECT_EQ(Exchange(c, "data:secret123"), "data:auth_ok");
+  std::string input1 = "data:secret123";
+  handler.on_data(std::vector<uint8_t>(input1.begin(), input1.end()));
+  ASSERT_EQ(responses.size(), 1);
+  EXPECT_EQ(responses[0], "data:auth_ok");
 
-  EXPECT_EQ(Exchange(c, "data:hello"), "data:hello!!");
+  std::string input2 = "data:hello";
+  handler.on_data(std::vector<uint8_t>(input2.begin(), input2.end()));
+  ASSERT_EQ(responses.size(), 2);
+  EXPECT_EQ(responses[1], "data:hello!!");
 
-  EXPECT_EQ(Exchange(c, "data:world"), "data:world!!");
+  std::string input3 = "data:world";
+  handler.on_data(std::vector<uint8_t>(input3.begin(), input3.end()));
+  ASSERT_EQ(responses.size(), 3);
+  EXPECT_EQ(responses[2], "data:world!!");
 }
 
 }  // namespace synapse

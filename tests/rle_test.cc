@@ -1,16 +1,11 @@
+#include <gtest/gtest.h>
 #include <synapse/components/rle.h>
-#include <synapse/websocket_pipeline.h>
+#include <synapse/pipeline.h>
 
 #include <chrono>
-#include <condition_variable>
-#include <deque>
 #include <future>
-#include <mutex>
-#include <queue>
 #include <string>
 #include <vector>
-
-#include "synapse_test_fixture.h"
 
 namespace synapse {
 
@@ -31,54 +26,14 @@ struct StringConverter {
   }
 };
 
-class RLEClientHandler : public PipelineHandler<RLEClientHandler, RLEContext,
-                                                RLE<4>, StringConverter> {
- public:
-  using Base =
-      PipelineHandler<RLEClientHandler, RLEContext, RLE<4>, StringConverter>;
-
-  RLEClientHandler(WebSocketConnection conn)
-      : Base(std::move(conn), &owned_ctx_) {}
-
-  template <typename Respond>
-  void handle(std::string msg, Respond) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    responses_.push_back(std::move(msg));
-    cv_.notify_all();
-  }
-
-  std::vector<std::string> wait_for_messages(size_t n) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    if (!cv_.wait_for(lock, std::chrono::seconds(5),
-                      [this, n] { return responses_.size() >= n; })) {
-      return {};
-    }
-
-    std::vector<std::string> batch;
-    for (size_t i = 0; i < n; ++i) {
-      batch.push_back(std::move(responses_.front()));
-      responses_.pop_front();
-    }
-    return batch;
-  }
-
-  void send_raw(std::vector<uint8_t> data) {
-    this->conn_.send(std::move(data));
-  }
-
- private:
-  std::mutex mutex_;
-  std::condition_variable cv_;
-  std::deque<std::string> responses_;
-  RLEContext owned_ctx_;
-};
-
 class RLEIntegrationHandler
-    : public PipelineHandler<RLEIntegrationHandler, RLEContext, RLE<4>,
-                             StringConverter> {
+    : public PipelineHandler<RLEIntegrationHandler, RLEContext,
+                             std::vector<uint8_t>, RLE<4>, StringConverter> {
  public:
-  explicit RLEIntegrationHandler(WebSocketConnection conn)
-      : PipelineHandler(std::move(conn), &owned_ctx_) {}
+  using ContextType = RLEContext;
+  RLEIntegrationHandler(std::function<void(std::vector<uint8_t>)> out)
+      : PipelineHandler<RLEIntegrationHandler, RLEContext, std::vector<uint8_t>,
+                        RLE<4>, StringConverter>(&owned_ctx_, std::move(out)) {}
 
   template <typename Respond>
   void handle(std::string data, Respond respond) {
@@ -92,46 +47,39 @@ class RLEIntegrationHandler
 
 }  // namespace
 
-class RLETest : public SynapseCommonFixture {
- protected:
-  void SetUp() override {
-    SynapseCommonFixture::SetUp();
-    server_->register_handler(
-        "/rle",
-        std::make_unique<WebSocketController>([](WebSocketConnection conn) {
-          return std::make_unique<RLEIntegrationHandler>(std::move(conn));
-        }));
-  }
-
-  struct Connection {
-    RLEClientHandler* handler;
-  };
-
-  Connection Connect() {
-    auto* handler =
-        connect<RLEClientHandler>("/rle", [](WebSocketConnection conn) {
-          return std::make_unique<RLEClientHandler>(std::move(conn));
-        });
-
-    return {handler};
-  }
-};
+class RLETest : public ::testing::Test {};
 
 TEST_F(RLETest, FullFlow) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
+  std::vector<std::vector<uint8_t>> msgs;
+  RLEIntegrationHandler handler(
+      [&msgs](std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
 
-  c.handler->send_data(std::string("hello"));
+  std::string input = "hello";
+  std::vector<uint8_t> packet(4 + input.size());
+  uint32_t len = static_cast<uint32_t>(input.size());
+  packet[0] = (len >> 24) & 0xFF;
+  packet[1] = (len >> 16) & 0xFF;
+  packet[2] = (len >> 8) & 0xFF;
+  packet[3] = len & 0xFF;
+  std::copy(input.begin(), input.end(), packet.begin() + 4);
 
-  auto msgs = c.handler->wait_for_messages(2);
+  handler.on_data(std::move(packet));
+
   ASSERT_EQ(msgs.size(), 2);
-  EXPECT_EQ(msgs[0], "Echo: hello");
-  EXPECT_EQ(msgs[1], "ServerInitiated: hello");
+
+  std::vector<uint8_t> echo_payload(msgs[0].begin() + 4, msgs[0].end());
+  EXPECT_EQ(std::string(echo_payload.begin(), echo_payload.end()),
+            "Echo: hello");
+
+  std::vector<uint8_t> init_payload(msgs[1].begin() + 4, msgs[1].end());
+  EXPECT_EQ(std::string(init_payload.begin(), init_payload.end()),
+            "ServerInitiated: hello");
 }
 
 TEST_F(RLETest, MultipleMessagesInOnePacket) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
+  std::vector<std::vector<uint8_t>> msgs;
+  RLEIntegrationHandler handler(
+      [&msgs](std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
 
   std::string m1 = "msg1";
   std::string m2 = "message2";
@@ -148,34 +96,49 @@ TEST_F(RLETest, MultipleMessagesInOnePacket) {
     std::copy(m.begin(), m.end(), packet.begin() + start + 4);
   }
 
-  c.handler->send_raw(std::move(packet));
+  handler.on_data(std::move(packet));
 
-  auto msgs = c.handler->wait_for_messages(4);
   ASSERT_EQ(msgs.size(), 4);
-  EXPECT_EQ(msgs[0], "Echo: msg1");
-  EXPECT_EQ(msgs[1], "ServerInitiated: msg1");
-  EXPECT_EQ(msgs[2], "Echo: message2");
-  EXPECT_EQ(msgs[3], "ServerInitiated: message2");
+
+  std::vector<uint8_t> p1(msgs[0].begin() + 4, msgs[0].end());
+  EXPECT_EQ(std::string(p1.begin(), p1.end()), "Echo: msg1");
+
+  std::vector<uint8_t> p2(msgs[1].begin() + 4, msgs[1].end());
+  EXPECT_EQ(std::string(p2.begin(), p2.end()), "ServerInitiated: msg1");
+
+  std::vector<uint8_t> p3(msgs[2].begin() + 4, msgs[2].end());
+  EXPECT_EQ(std::string(p3.begin(), p3.end()), "Echo: message2");
+
+  std::vector<uint8_t> p4(msgs[3].begin() + 4, msgs[3].end());
+  EXPECT_EQ(std::string(p4.begin(), p4.end()), "ServerInitiated: message2");
 }
 
 TEST_F(RLETest, FragmentedMessages) {
-  auto c = Connect();
-  ASSERT_NE(c.handler, nullptr);
+  std::vector<std::vector<uint8_t>> msgs;
+  RLEIntegrationHandler handler(
+      [&msgs](std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
 
   // Send "hello" in 3 chunks
   std::vector<uint8_t> chunk1 = {0, 0};
-  c.handler->send_raw(std::move(chunk1));
+  handler.on_data(std::move(chunk1));
+  EXPECT_EQ(msgs.size(), 0);
 
   std::vector<uint8_t> chunk2 = {0, 5, 'h', 'e'};
-  c.handler->send_raw(std::move(chunk2));
+  handler.on_data(std::move(chunk2));
+  EXPECT_EQ(msgs.size(), 0);
 
   std::vector<uint8_t> chunk3 = {'l', 'l', 'o'};
-  c.handler->send_raw(std::move(chunk3));
+  handler.on_data(std::move(chunk3));
 
-  auto msgs = c.handler->wait_for_messages(2);
   ASSERT_EQ(msgs.size(), 2);
-  EXPECT_EQ(msgs[0], "Echo: hello");
-  EXPECT_EQ(msgs[1], "ServerInitiated: hello");
+
+  std::vector<uint8_t> echo_payload(msgs[0].begin() + 4, msgs[0].end());
+  EXPECT_EQ(std::string(echo_payload.begin(), echo_payload.end()),
+            "Echo: hello");
+
+  std::vector<uint8_t> init_payload(msgs[1].begin() + 4, msgs[1].end());
+  EXPECT_EQ(std::string(init_payload.begin(), init_payload.end()),
+            "ServerInitiated: hello");
 }
 
 }  // namespace synapse

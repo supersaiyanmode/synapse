@@ -56,7 +56,57 @@ struct InnermostMiddleware {
   Handler* handler;
 };
 
+template <typename OutputType>
+struct OuterAdapterMiddleware {
+  template <typename Context, typename Input, typename Next, typename Respond>
+  void preprocess_request(Context* ctx, Input&& data, Next next, Respond) {
+    next(std::forward<Input>(data));
+  }
+
+  template <typename Context, typename Input, typename Next>
+  void postprocess_response(Context* ctx, Input&& data, Next) {
+    if (final_out) {
+      final_out(std::forward<Input>(data));
+    }
+  }
+
+  std::function<void(OutputType)> final_out;
+};
+
 }  // namespace impl
+
+template <typename Derived, typename Context, typename OutputType,
+          typename... Steps>
+class PipelineHandler {
+ public:
+  using FullStepsTuple =
+      std::tuple<impl::OuterAdapterMiddleware<OutputType>, Steps...,
+                 impl::InnermostMiddleware<Derived>>;
+
+  explicit PipelineHandler(Context* ctx,
+                           std::function<void(OutputType)> final_out)
+      : ctx_(ctx), steps_() {
+    std::get<0>(steps_).final_out = std::move(final_out);
+    std::get<sizeof...(Steps) + 1>(steps_).handler =
+        static_cast<Derived*>(this);
+  }
+
+  template <typename Input>
+  void on_data(Input&& data) {
+    impl::forward<0>(ctx_, steps_, std::forward<Input>(data));
+  }
+
+  template <typename Input>
+  void send_data(Input&& data) {
+    impl::backward<static_cast<int>(sizeof...(Steps)) + 1>(
+        ctx_, steps_, std::forward<Input>(data));
+  }
+
+ protected:
+  Context* ctx_;
+  FullStepsTuple steps_;
+};
+
 }  // namespace synapse
 
 #endif  // SYNAPSE_PIPELINE_H_
