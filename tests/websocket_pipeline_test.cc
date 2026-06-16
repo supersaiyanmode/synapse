@@ -13,6 +13,7 @@ namespace synapse {
 
 struct ConnectionContext {
   std::string auth;
+  int request_counter = 0;
 };
 
 struct StringConverter {
@@ -49,6 +50,25 @@ struct DataExtractor {
   template <typename Next>
   void postprocess_response(ConnectionContext*, std::string res, Next next) {
     next("data:" + res);
+  }
+};
+
+struct RequestTracker {
+  struct LocalContext {
+    int request_id = 0;
+  };
+
+  template <typename Next, typename Respond>
+  void preprocess_request(ConnectionContext* ctx, LocalContext& local,
+                          std::string data, Next next, Respond respond) {
+    local.request_id = ++ctx->request_counter;
+    next(std::move(data));
+  }
+
+  template <typename Next>
+  void postprocess_response(ConnectionContext*, LocalContext& local,
+                            std::string res, Next next) {
+    next(res + " (req#" + std::to_string(local.request_id) + ")");
   }
 };
 
@@ -119,13 +139,13 @@ class PipelineClientHandler
 class TestPipelineHandler
     : public PipelineHandler<TestPipelineHandler, ConnectionContext,
                              std::vector<uint8_t>, StringConverter,
-                             DataExtractor, Auth> {
+                             DataExtractor, RequestTracker, Auth> {
  public:
   using ContextType = ConnectionContext;
   TestPipelineHandler(std::function<void(std::vector<uint8_t>)> out)
       : PipelineHandler<TestPipelineHandler, ConnectionContext,
                         std::vector<uint8_t>, StringConverter, DataExtractor,
-                        Auth>(&owned_ctx_, std::move(out)) {
+                        RequestTracker, Auth>(&owned_ctx_, std::move(out)) {
     owned_ctx_.auth = "secret123";
   }
 
@@ -159,7 +179,7 @@ TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
 
   std::string input = "data:wrong";
   handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
-  EXPECT_EQ(response_str, "data:bad_auth");
+  EXPECT_EQ(response_str, "data:bad_auth (req#1)");
 }
 
 TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
@@ -170,7 +190,7 @@ TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
 
   std::string input = "data:secret123";
   handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
-  EXPECT_EQ(response_str, "data:auth_ok");
+  EXPECT_EQ(response_str, "data:auth_ok (req#1)");
 }
 
 TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
@@ -182,17 +202,17 @@ TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
   std::string input1 = "data:secret123";
   handler.on_data(std::vector<uint8_t>(input1.begin(), input1.end()));
   ASSERT_EQ(responses.size(), 1);
-  EXPECT_EQ(responses[0], "data:auth_ok");
+  EXPECT_EQ(responses[0], "data:auth_ok (req#1)");
 
   std::string input2 = "data:hello";
   handler.on_data(std::vector<uint8_t>(input2.begin(), input2.end()));
   ASSERT_EQ(responses.size(), 2);
-  EXPECT_EQ(responses[1], "data:hello!!");
+  EXPECT_EQ(responses[1], "data:hello!! (req#2)");
 
   std::string input3 = "data:world";
   handler.on_data(std::vector<uint8_t>(input3.begin(), input3.end()));
   ASSERT_EQ(responses.size(), 3);
-  EXPECT_EQ(responses[2], "data:world!!");
+  EXPECT_EQ(responses[2], "data:world!! (req#3)");
 }
 
 }  // namespace synapse
