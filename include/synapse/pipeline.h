@@ -23,13 +23,13 @@ void forward_impl(Context* ctx, Tuple& steps, Input&& input,
     auto next = [ctx, &steps, final_respond](auto&& next_input) mutable {
       forward_impl<Index + 1>(ctx, steps,
                               std::forward<decltype(next_input)>(next_input),
-                              std::move(final_respond));
+                              final_respond);
     };
 
     auto respond = [ctx, &steps, final_respond](auto&& resp_input) mutable {
       backward_impl<static_cast<int>(Index) - 1>(
           ctx, steps, std::forward<decltype(resp_input)>(resp_input),
-          std::move(final_respond));
+          final_respond);
     };
 
     std::get<Index>(steps).preprocess_request(
@@ -45,7 +45,7 @@ void backward_impl(Context* ctx, Tuple& steps, ResInput&& input,
     auto next = [ctx, &steps, final_respond](auto&& res_output) mutable {
       backward_impl<Index - 1>(ctx, steps,
                                std::forward<decltype(res_output)>(res_output),
-                               std::move(final_respond));
+                               final_respond);
     };
     std::get<Index>(steps).postprocess_response(
         ctx, std::forward<ResInput>(input), std::move(next));
