@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <synapse/pipeline.h>
+#include <synapse/mux.h>
 
 #include <chrono>
 #include <deque>
@@ -213,6 +214,111 @@ TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
   handler.on_data(std::vector<uint8_t>(input3.begin(), input3.end()));
   ASSERT_EQ(responses.size(), 3);
   EXPECT_EQ(responses[2], "data:world!! (req#3)");
+}
+
+struct HandlerA {
+  template <typename Respond>
+  void handle(ConnectionContext*, std::string data, Respond respond) {
+    respond(data + " -> Route A");
+  }
+};
+
+struct HandlerB {
+  template <typename Respond>
+  void handle(ConnectionContext*, std::string data, Respond respond) {
+    respond(data + " -> Route B");
+  }
+};
+
+struct ByteExtractor {
+  static std::pair<uint8_t, std::string> extract(std::vector<uint8_t> data) {
+    if (data.empty()) return {0, ""};
+    uint8_t key = data[0];
+    std::string payload(data.begin() + 1, data.end());
+    return {key, payload};
+  }
+};
+
+struct ByteReattacher {
+  static std::vector<uint8_t> reattach(uint8_t key, std::string res) {
+    std::vector<uint8_t> out;
+    out.push_back(key);
+    out.insert(out.end(), res.begin(), res.end());
+    return out;
+  }
+};
+
+struct MuxErrorGenerator {
+  static std::vector<uint8_t> generate(uint8_t key) {
+    std::string err = "error:invalid_route";
+    return std::vector<uint8_t>(err.begin(), err.end());
+  }
+};
+
+class MuxPipelineHandler
+    : public PipelineHandler<
+          MuxPipelineHandler, ConnectionContext, std::vector<uint8_t>,
+          Router<ByteExtractor, ByteReattacher, MuxErrorGenerator,
+                 Route<1, HandlerA>,
+                 Route<2, HandlerB>>> {
+ public:
+  using ContextType = ConnectionContext;
+  MuxPipelineHandler(std::function<void(std::vector<uint8_t>)> out)
+      : PipelineHandler<
+            MuxPipelineHandler, ConnectionContext, std::vector<uint8_t>,
+            Router<ByteExtractor, ByteReattacher, MuxErrorGenerator,
+                   Route<1, HandlerA>, Route<2, HandlerB>>>(&owned_ctx_, std::move(out)) {}
+
+  template <typename Respond>
+  void handle(std::vector<uint8_t> data, Respond respond) {
+    respond(std::move(data));
+  }
+
+ private:
+  ConnectionContext owned_ctx_;
+};
+
+TEST_F(PipelineIntegrationTest, MuxRouteA) {
+  std::vector<uint8_t> response;
+  MuxPipelineHandler handler([&response](std::vector<uint8_t> data) {
+    response = data;
+  });
+
+  std::vector<uint8_t> input = {1, 'h', 'e', 'l', 'l', 'o'};
+  handler.on_data(std::move(input));
+
+  ASSERT_FALSE(response.empty());
+  EXPECT_EQ(response[0], 1);
+  std::string response_payload(response.begin() + 1, response.end());
+  EXPECT_EQ(response_payload, "hello -> Route A");
+}
+
+TEST_F(PipelineIntegrationTest, MuxRouteB) {
+  std::vector<uint8_t> response;
+  MuxPipelineHandler handler([&response](std::vector<uint8_t> data) {
+    response = data;
+  });
+
+  std::vector<uint8_t> input = {2, 'w', 'o', 'r', 'l', 'd'};
+  handler.on_data(std::move(input));
+
+  ASSERT_FALSE(response.empty());
+  EXPECT_EQ(response[0], 2);
+  std::string response_payload(response.begin() + 1, response.end());
+  EXPECT_EQ(response_payload, "world -> Route B");
+}
+
+TEST_F(PipelineIntegrationTest, MuxInvalidRoute) {
+  std::vector<uint8_t> response;
+  MuxPipelineHandler handler([&response](std::vector<uint8_t> data) {
+    response = data;
+  });
+
+  std::vector<uint8_t> input = {99, 't', 'e', 's', 't'};
+  handler.on_data(std::move(input));
+
+  std::string response_str(response.begin(), response.end());
+  EXPECT_EQ(response_str, "error:invalid_route");
 }
 
 }  // namespace synapse
