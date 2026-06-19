@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <synapse/http_pipeline.h>
+#include <synapse/mux.h>
 
 #include <algorithm>
 #include <string>
@@ -132,6 +133,131 @@ TEST_F(HTTPPipelineTest, SuccessfulFlow) {
   // Verify backward path added the header (normalization in server makes it
   // lowercase)
   EXPECT_EQ(final_response.headers["location"], "http://auth_success");
+}
+
+enum class HTTPRouteKey { GET_USER = 1, POST_DATA = 2 };
+
+struct GetUserHandler {
+  template <typename Respond>
+  void handle(HTTPContext*, HTTPRequest req, Respond respond) {
+    HTTPResponse res;
+    res.status_code = 200;
+    res.body = std::string("User: Alice");
+    respond(std::move(res));
+  }
+};
+
+struct PostDataHandler {
+  template <typename Respond>
+  void handle(HTTPContext*, HTTPRequest req, Respond respond) {
+    HTTPResponse res;
+    res.status_code = 201;
+    res.body = std::string("Data Created");
+    respond(std::move(res));
+  }
+};
+
+struct HTTPExtractor {
+  static std::pair<HTTPRouteKey, HTTPRequest> extract(HTTPRequest req) {
+    if (req.request_uri == "/user") {
+      return {HTTPRouteKey::GET_USER, std::move(req)};
+    } else if (req.request_uri == "/data") {
+      return {HTTPRouteKey::POST_DATA, std::move(req)};
+    }
+    return {static_cast<HTTPRouteKey>(0), std::move(req)};
+  }
+};
+
+struct HTTPReattacher {
+  static HTTPResponse reattach(HTTPRouteKey key, HTTPResponse res) {
+    if (key == HTTPRouteKey::GET_USER) {
+      res.headers["x-route"] = "user";
+    } else if (key == HTTPRouteKey::POST_DATA) {
+      res.headers["x-route"] = "data";
+    }
+    return res;
+  }
+};
+
+struct HTTPErrorGenerator {
+  static HTTPResponse generate(HTTPRouteKey) {
+    HTTPResponse res;
+    res.status_code = 404;
+    res.body = std::string("Not Found");
+    return res;
+  }
+};
+
+class HTTPMuxPipelineHandler
+    : public PipelineHandler<
+          HTTPMuxPipelineHandler, HTTPContext, HTTPResponse,
+          Router<HTTPExtractor, HTTPReattacher, HTTPErrorGenerator,
+                 Route<HTTPRouteKey::GET_USER, GetUserHandler>,
+                 Route<HTTPRouteKey::POST_DATA, PostDataHandler>>> {
+ public:
+  HTTPMuxPipelineHandler(HTTPContext* ctx,
+                         std::function<void(HTTPResponse)> final_out = {})
+      : PipelineHandler<
+            HTTPMuxPipelineHandler, HTTPContext, HTTPResponse,
+            Router<HTTPExtractor, HTTPReattacher, HTTPErrorGenerator,
+                   Route<HTTPRouteKey::GET_USER, GetUserHandler>,
+                   Route<HTTPRouteKey::POST_DATA, PostDataHandler>>>(
+            ctx, std::move(final_out)) {}
+
+  template <typename Respond>
+  void handle(HTTPResponse res, Respond respond) {
+    respond(std::move(res));
+  }
+};
+
+TEST_F(HTTPPipelineTest, MuxGetUserRoute) {
+  HTTPResponse final_response;
+  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+    final_response = std::move(res);
+  });
+  HTTPRequest req;
+  req.method = HTTPMethod::Get;
+  req.request_uri = "/user";
+
+  handler.on_data(std::move(req));
+
+  EXPECT_EQ(final_response.status_code, 200);
+  ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
+  EXPECT_EQ(std::get<std::string>(final_response.body), "User: Alice");
+  EXPECT_EQ(final_response.headers["x-route"], "user");
+}
+
+TEST_F(HTTPPipelineTest, MuxPostDataRoute) {
+  HTTPResponse final_response;
+  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+    final_response = std::move(res);
+  });
+  HTTPRequest req;
+  req.method = HTTPMethod::Post;
+  req.request_uri = "/data";
+
+  handler.on_data(std::move(req));
+
+  EXPECT_EQ(final_response.status_code, 201);
+  ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
+  EXPECT_EQ(std::get<std::string>(final_response.body), "Data Created");
+  EXPECT_EQ(final_response.headers["x-route"], "data");
+}
+
+TEST_F(HTTPPipelineTest, MuxNotFoundRoute) {
+  HTTPResponse final_response;
+  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+    final_response = std::move(res);
+  });
+  HTTPRequest req;
+  req.method = HTTPMethod::Get;
+  req.request_uri = "/unknown";
+
+  handler.on_data(std::move(req));
+
+  EXPECT_EQ(final_response.status_code, 404);
+  ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
+  EXPECT_EQ(std::get<std::string>(final_response.body), "Not Found");
 }
 
 }  // namespace synapse
