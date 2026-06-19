@@ -81,9 +81,7 @@ class LWSWebSocketClient
     }
 
     auto self = shared_from_this();
-    scheduler_->schedule([self]() {
-      self->service();
-    }, kServiceInterval);
+    scheduler_->schedule([self]() { self->service(); }, kServiceInterval);
   }
 
   void invalidate() {
@@ -102,12 +100,14 @@ class LWSWebSocketClient
   static int callback(lws* wsi, enum lws_callback_reasons reason, void* user,
                       void* in, size_t len) {
     auto* context = lws_get_context(wsi);
-    auto* self = reinterpret_cast<LWSWebSocketClient*>(lws_context_user(context));
+    auto* self =
+        reinterpret_cast<LWSWebSocketClient*>(lws_context_user(context));
     if (!self) return lws_callback_http_dummy(wsi, reason, user, in, len);
 
     switch (reason) {
       case LWS_CALLBACK_CLIENT_ESTABLISHED:
-        self->handler_ = self->factory_(WebSocketConnection(self->shared_from_this()));
+        self->handler_ =
+            self->factory_(WebSocketConnection(self->shared_from_this()));
         return 0;
 
       case LWS_CALLBACK_CLIENT_RECEIVE: {
@@ -166,11 +166,10 @@ class LWSWebSocketClient
 
 }  // namespace impl
 
-void open_websocket(
-    Scheduler* scheduler, const std::string& url,
-    WebSocketConnectionFactory factory) {
-  auto client = std::make_shared<impl::LWSWebSocketClient>(
-      scheduler, url, std::move(factory));
+void open_websocket(Scheduler* scheduler, const std::string& url,
+                    WebSocketConnectionFactory factory) {
+  auto client = std::make_shared<impl::LWSWebSocketClient>(scheduler, url,
+                                                           std::move(factory));
   client->service();
 }
 

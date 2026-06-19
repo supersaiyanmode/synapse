@@ -26,10 +26,12 @@ inline void parse_lws_headers(
 
     std::string name(reinterpret_cast<const char*>(token_name));
 
-    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
+    while (!name.empty() &&
+           std::isspace(static_cast<unsigned char>(name.back())))
       name.pop_back();
     if (!name.empty() && name.back() == ':') name.pop_back();
-    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
+    while (!name.empty() &&
+           std::isspace(static_cast<unsigned char>(name.back())))
       name.pop_back();
     std::transform(name.begin(), name.end(), name.begin(),
                    [](unsigned char c) { return std::tolower(c); });

@@ -74,9 +74,8 @@ struct WebSocketController : public RawWebSocketController {
       handlers_;
 };
 
-void open_websocket(
-    Scheduler* scheduler, const std::string& url,
-    WebSocketConnectionFactory factory);
+void open_websocket(Scheduler* scheduler, const std::string& url,
+                    WebSocketConnectionFactory factory);
 
 }  // namespace synapse
 

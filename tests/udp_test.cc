@@ -55,14 +55,16 @@ TEST_F(UDPTest, Echo) {
   server_raw = server.get();
 
   auto client = create_udp_socket(
-      &scheduler_, [&promise](UDPEndpoint sender, std::vector<uint8_t> payload) {
+      &scheduler_,
+      [&promise](UDPEndpoint sender, std::vector<uint8_t> payload) {
         promise.set_value(std::move(payload));
       });
 
   std::vector<uint8_t> msg = {'e', 'c', 'h', 'o'};
   client->send_to({"127.0.0.1", 40791}, msg);
 
-  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   EXPECT_EQ(future.get(), msg);
 }
 

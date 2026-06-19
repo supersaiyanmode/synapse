@@ -8,187 +8,287 @@
 #include <utility>
 
 namespace synapse {
+
+struct RawPipeline {
+  virtual ~RawPipeline() = default;
+  virtual void on_data(uint64_t token, std::vector<uint8_t> data) = 0;
+};
+
 namespace impl {
 
 struct EmptyContext {};
 
+// IndexOf compile-time helper
+template <typename T, typename... Ts>
+struct IndexOf;
+
+template <typename T, typename... Ts>
+struct IndexOf<T, T, Ts...> : std::integral_constant<size_t, 0> {};
+
+template <typename T, typename U, typename... Ts>
+struct IndexOf<T, U, Ts...>
+    : std::integral_constant<size_t, 1 + IndexOf<T, Ts...>::value> {};
+
+// Type traits for contexts
 template <typename T, typename = void>
-struct GetLocalContext {
+struct GetSessionContext {
   using type = EmptyContext;
 };
 
 template <typename T>
-struct GetLocalContext<T, std::void_t<typename T::LocalContext>> {
-  using type = typename T::LocalContext;
+struct GetSessionContext<T, std::void_t<typename T::SessionContext>> {
+  using type = typename T::SessionContext;
+};
+
+template <typename T, typename = void>
+struct GetMessageContext {
+  using type = EmptyContext;
 };
 
 template <typename T>
-using LocalContextOf = typename GetLocalContext<T>::type;
+struct GetMessageContext<T, std::void_t<typename T::MessageContext>> {
+  using type = typename T::MessageContext;
+};
 
+// Aggregated tuple types
 template <typename Tuple>
-struct GetPipelineLocalContext;
+struct GetPipelineSessionContext;
 
 template <typename... T>
-struct GetPipelineLocalContext<std::tuple<T...>> {
-  using type = std::tuple<LocalContextOf<T>...>;
+struct GetPipelineSessionContext<std::tuple<T...>> {
+  using type = std::tuple<typename GetSessionContext<T>::type...>;
 };
 
 template <typename Tuple>
-using PipelineLocalContextOf = typename GetPipelineLocalContext<Tuple>::type;
+struct GetPipelineMessageContext;
 
-template <typename Step, typename Context, typename LocalCtx, typename Input,
-          typename Next, typename Respond>
-void call_preprocess(Step& step, Context* ctx, LocalCtx& local_ctx,
+template <typename... T>
+struct GetPipelineMessageContext<std::tuple<T...>> {
+  using type = std::tuple<typename GetMessageContext<T>::type...>;
+};
+
+template <typename Step, typename Pipeline, typename Input, typename Next,
+          typename Respond>
+void call_preprocess(Step& step, Pipeline* pipeline, uint64_t token,
                      Input&& input, Next&& next, Respond&& respond) {
-  if constexpr (!std::is_same_v<LocalCtx, EmptyContext>) {
-    step.preprocess_request(ctx, local_ctx, std::forward<Input>(input),
-                            std::forward<Next>(next),
-                            std::forward<Respond>(respond));
-  } else {
-    step.preprocess_request(ctx, std::forward<Input>(input),
-                            std::forward<Next>(next),
-                            std::forward<Respond>(respond));
-  }
+  step.preprocess_request(pipeline, token, std::forward<Input>(input),
+                          std::forward<Next>(next),
+                          std::forward<Respond>(respond));
 }
 
-template <typename Step, typename Context, typename LocalCtx, typename Input,
-          typename Next>
-void call_postprocess(Step& step, Context* ctx, LocalCtx& local_ctx,
+template <typename Step, typename Pipeline, typename Input, typename Next>
+void call_postprocess(Step& step, Pipeline* pipeline, uint64_t token,
                       Input&& input, Next&& next) {
-  if constexpr (!std::is_same_v<LocalCtx, EmptyContext>) {
-    step.postprocess_response(ctx, local_ctx, std::forward<Input>(input),
-                              std::forward<Next>(next));
-  } else {
-    step.postprocess_response(ctx, std::forward<Input>(input),
-                              std::forward<Next>(next));
-  }
+  step.postprocess_response(pipeline, token, std::forward<Input>(input),
+                            std::forward<Next>(next));
 }
 
-template <int Index, typename Context, typename Tuple, typename LocalCtx,
-          typename FinalRespond, typename ResInput>
-void backward_impl(Context* ctx, Tuple& steps,
-                   std::shared_ptr<LocalCtx> local_ctx,
+template <int Index, typename Pipeline, typename Tuple, typename FinalRespond,
+          typename ResInput>
+void backward_impl(Pipeline* pipeline, Tuple& steps, uint64_t token,
                    std::shared_ptr<FinalRespond> final_respond,
                    ResInput&& input);
 
-template <size_t Index = 0, typename Context, typename Tuple, typename LocalCtx,
-          typename FinalRespond, typename Input>
-void forward_impl(Context* ctx, Tuple& steps,
-                  std::shared_ptr<LocalCtx> local_ctx,
-                  std::shared_ptr<FinalRespond> final_respond, Input&& input) {
+template <size_t Index = 0, typename Pipeline, typename Tuple, typename Input,
+          typename Handler, typename FinalRespond>
+void forward_impl(Pipeline* pipeline, Tuple& steps, uint64_t token,
+                  Input&& input, Handler&& handler,
+                  std::shared_ptr<FinalRespond> final_respond) {
   if constexpr (Index < std::tuple_size_v<Tuple>) {
-    auto next = [ctx, &steps, local_ctx,
+    auto next = [pipeline, &steps, token,
+                 handler = std::forward<Handler>(handler),
                  final_respond](auto&& next_input) mutable {
-      forward_impl<Index + 1>(ctx, steps, local_ctx, final_respond,
-                              std::forward<decltype(next_input)>(next_input));
+      forward_impl<Index + 1>(pipeline, steps, token,
+                              std::forward<decltype(next_input)>(next_input),
+                              std::move(handler), final_respond);
     };
 
-    auto respond = [ctx, &steps, local_ctx,
+    auto respond = [pipeline, &steps, token,
                     final_respond](auto&& resp_input) mutable {
       backward_impl<static_cast<int>(Index) - 1>(
-          ctx, steps, local_ctx, final_respond,
+          pipeline, steps, token, final_respond,
           std::forward<decltype(resp_input)>(resp_input));
     };
 
-    call_preprocess(std::get<Index>(steps), ctx, std::get<Index>(*local_ctx),
-                    std::forward<Input>(input), std::move(next),
-                    std::move(respond));
+    call_preprocess<std::tuple_element_t<Index, Tuple>>(
+        std::get<Index>(steps), pipeline, token, std::forward<Input>(input),
+        std::move(next), std::move(respond));
+  } else {
+    // Reached terminus: call the handler!
+    handler(
+        token, std::forward<Input>(input),
+        [pipeline, &steps, token, final_respond](auto&& resp_input) mutable {
+          backward_impl<static_cast<int>(std::tuple_size_v<Tuple>) - 1>(
+              pipeline, steps, token, final_respond,
+              std::forward<decltype(resp_input)>(resp_input));
+        });
   }
 }
 
-template <int Index, typename Context, typename Tuple, typename LocalCtx,
-          typename FinalRespond, typename ResInput>
-void backward_impl(Context* ctx, Tuple& steps,
-                   std::shared_ptr<LocalCtx> local_ctx,
+template <int Index, typename Pipeline, typename Tuple, typename FinalRespond,
+          typename ResInput>
+void backward_impl(Pipeline* pipeline, Tuple& steps, uint64_t token,
                    std::shared_ptr<FinalRespond> final_respond,
                    ResInput&& input) {
   if constexpr (Index >= 0) {
-    auto next = [ctx, &steps, local_ctx,
+    auto next = [pipeline, &steps, token,
                  final_respond](auto&& res_output) mutable {
-      backward_impl<Index - 1>(ctx, steps, local_ctx, final_respond,
+      backward_impl<Index - 1>(pipeline, steps, token, final_respond,
                                std::forward<decltype(res_output)>(res_output));
     };
-    call_postprocess(std::get<Index>(steps), ctx, std::get<Index>(*local_ctx),
-                     std::forward<ResInput>(input), std::move(next));
+
+    call_postprocess<std::tuple_element_t<Index, Tuple>>(
+        std::get<Index>(steps), pipeline, token, std::forward<ResInput>(input),
+        std::move(next));
   } else {
     (*final_respond)(std::forward<ResInput>(input));
   }
 }
 
-template <size_t Index = 0, typename Context, typename Tuple, typename Input,
-          typename FinalRespond>
-void forward(Context* ctx, Tuple& steps, Input&& input,
-             FinalRespond&& final_respond) {
-  using LocalCtxTuple = PipelineLocalContextOf<Tuple>;
-  auto local_ctx = std::make_shared<LocalCtxTuple>();
-  auto shared_respond = std::make_shared<std::decay_t<FinalRespond>>(
-      std::forward<FinalRespond>(final_respond));
-  forward_impl<Index>(ctx, steps, std::move(local_ctx),
-                      std::move(shared_respond), std::forward<Input>(input));
-}
-
-template <typename Handler>
-struct InnermostMiddleware {
-  template <typename Context, typename Input, typename Next, typename Respond>
-  void preprocess_request(Context* ctx, Input&& data, Next, Respond respond) {
-    handler->handle(std::forward<Input>(data), std::move(respond));
-  }
-
-  template <typename Context, typename Input, typename Next>
-  void postprocess_response(Context* ctx, Input&& data, Next next) {
-    next(std::forward<Input>(data));
-  }
-
-  Handler* handler;
-};
-
 }  // namespace impl
 
-template <typename Derived, typename Context, typename OutputType,
+template <typename Derived, typename GlobalCtx, typename OutputType,
           typename... Steps>
 class PipelineHandler {
  public:
-  using FullStepsTuple =
-      std::tuple<Steps..., impl::InnermostMiddleware<Derived>>;
+  using FullStepsTuple = std::tuple<Steps...>;
+  using SessionContextTuple =
+      typename impl::GetPipelineSessionContext<FullStepsTuple>::type;
+  using MessageContextTuple =
+      typename impl::GetPipelineMessageContext<FullStepsTuple>::type;
 
-  explicit PipelineHandler(Context* ctx,
+  explicit PipelineHandler(GlobalCtx* global_ctx,
                            std::function<void(OutputType)> final_out)
-      : ctx_(ctx), steps_(), final_out_(std::move(final_out)) {
-    std::get<sizeof...(Steps)>(steps_).handler = static_cast<Derived*>(this);
+      : global_ctx_(global_ctx), steps_() {
+    if (final_out) {
+      final_out_ = [out = std::move(final_out)](uint64_t, OutputType data) {
+        out(std::move(data));
+      };
+    }
+  }
+
+  explicit PipelineHandler(GlobalCtx* global_ctx,
+                           std::function<void(uint64_t, OutputType)> final_out)
+      : global_ctx_(global_ctx), steps_(), final_out_(std::move(final_out)) {}
+
+  ~PipelineHandler() = default;
+
+  // Generic on_data
+  template <typename Input>
+  void on_data(uint64_t token, Input data) {
+    on_data_impl<Input>(token, std::move(data));
   }
 
   template <typename Input>
-  void on_data(Input&& data) {
-    auto final_respond = [this](auto&& response_data) {
+  void send_data(uint64_t token, Input data) {
+    auto final_respond = [this, token](auto&& response_data) {
       if (final_out_) {
-        final_out_(std::forward<decltype(response_data)>(response_data));
+        final_out_(token, std::forward<decltype(response_data)>(response_data));
       }
     };
-    impl::forward<0>(ctx_, steps_, std::forward<Input>(data),
-                     std::move(final_respond));
-  }
-
-  template <typename Input>
-  void send_data(Input&& data) {
-    auto final_respond = [this](auto&& response_data) {
-      if (final_out_) {
-        final_out_(std::forward<decltype(response_data)>(response_data));
-      }
-    };
-    using LocalCtxTuple = impl::PipelineLocalContextOf<FullStepsTuple>;
-    auto local_ctx = std::make_shared<LocalCtxTuple>();
+    auto local_ctx = std::make_shared<MessageContextTuple>();
     auto shared_respond =
         std::make_shared<std::decay_t<decltype(final_respond)>>(
             std::move(final_respond));
-    impl::backward_impl<static_cast<int>(sizeof...(Steps))>(
-        ctx_, steps_, std::move(local_ctx), std::move(shared_respond),
-        std::forward<Input>(data));
+
+    // For backward paths initiated by sender, token is the pointer to local_ctx
+    uint64_t sender_token =
+        token ? token : reinterpret_cast<uint64_t>(local_ctx.get());
+
+    impl::backward_impl<static_cast<int>(sizeof...(Steps)) - 1>(
+        static_cast<Derived*>(this), steps_, sender_token,
+        std::move(shared_respond), std::forward<Input>(data));
+  }
+
+  GlobalCtx* global_ctx() const { return global_ctx_; }
+
+  template <typename Step>
+  auto& get_session_state() {
+    constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
+    return std::get<idx>(session_contexts_);
+  }
+
+  template <typename Step>
+  const auto& get_session_state() const {
+    constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
+    return std::get<idx>(session_contexts_);
+  }
+
+  template <typename Step>
+  auto& get_message_state(uint64_t token) {
+    constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
+    auto* msg_ctx_tuple = reinterpret_cast<MessageContextTuple*>(token);
+    return std::get<idx>(*msg_ctx_tuple);
+  }
+
+  template <typename Step>
+  const auto& get_message_state(uint64_t token) const {
+    constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
+    const auto* msg_ctx_tuple =
+        reinterpret_cast<const MessageContextTuple*>(token);
+    return std::get<idx>(*msg_ctx_tuple);
+  }
+
+  // Get state by index (for tests and generic access)
+  template <size_t Index>
+  auto& get_session_state() {
+    return std::get<Index>(session_contexts_);
+  }
+
+  template <size_t Index>
+  const auto& get_session_state() const {
+    return std::get<Index>(session_contexts_);
+  }
+
+  template <size_t Index>
+  auto& get_message_state(uint64_t token) {
+    auto* msg_ctx_tuple = reinterpret_cast<MessageContextTuple*>(token);
+    return std::get<Index>(*msg_ctx_tuple);
+  }
+
+  template <size_t Index>
+  const auto& get_message_state(uint64_t token) const {
+    const auto* msg_ctx_tuple =
+        reinterpret_cast<const MessageContextTuple*>(token);
+    return std::get<Index>(*msg_ctx_tuple);
+  }
+
+ private:
+  template <typename Input>
+  void on_data_impl(uint64_t token, Input data) {
+    auto local_ctx = std::make_shared<MessageContextTuple>();
+    // If the token was not provided, or we want to use local_ctx pointer as
+    // token
+    uint64_t actual_token =
+        token ? token : reinterpret_cast<uint64_t>(local_ctx.get());
+
+    auto final_respond = [this, actual_token](auto&& response_data) {
+      if (final_out_) {
+        final_out_(actual_token,
+                   std::forward<decltype(response_data)>(response_data));
+      }
+    };
+
+    auto handle_cb = [this](uint64_t t, auto&& handle_data, auto&& respond_cb) {
+      static_cast<Derived*>(this)->handle(
+          t, std::forward<decltype(handle_data)>(handle_data),
+          std::forward<decltype(respond_cb)>(respond_cb));
+    };
+
+    auto shared_respond =
+        std::make_shared<std::decay_t<decltype(final_respond)>>(
+            std::move(final_respond));
+
+    impl::forward_impl<0>(static_cast<Derived*>(this), steps_, actual_token,
+                          std::forward<Input>(data), std::move(handle_cb),
+                          std::move(shared_respond));
   }
 
  protected:
-  Context* ctx_;
+  GlobalCtx* global_ctx_;
   FullStepsTuple steps_;
-  std::function<void(OutputType)> final_out_;
+  std::function<void(uint64_t, OutputType)> final_out_;
+  SessionContextTuple session_contexts_;
 };
 
 }  // namespace synapse

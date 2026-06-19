@@ -14,9 +14,10 @@ struct HTTPContext {
 
 // Middleware 1: Auth check based on authorization header
 struct HTTPAuthMiddleware {
-  template <typename Next, typename Respond>
-  void preprocess_request(HTTPContext* ctx, HTTPRequest req, Next next,
-                          Respond respond) {
+  template <typename Pipeline, typename Next, typename Respond>
+  void preprocess_request(Pipeline* pipeline, uint64_t token, HTTPRequest req,
+                          Next next, Respond respond) {
+    auto* ctx = pipeline->global_ctx();
     auto it = req.headers.find("authorization");
     if (it != req.headers.end() && it->second == ctx->api_key) {
       ctx->authorized = true;
@@ -29,11 +30,11 @@ struct HTTPAuthMiddleware {
     }
   }
 
-  template <typename Next>
-  void postprocess_response(HTTPContext* ctx, HTTPResponse res, Next next) {
+  template <typename Pipeline, typename Next>
+  void postprocess_response(Pipeline* pipeline, uint64_t token,
+                            HTTPResponse res, Next next) {
+    auto* ctx = pipeline->global_ctx();
     if (ctx->authorized) {
-      // Use a standard header (Location) for testing so the client can extract
-      // it easily via tokens.
       res.headers["location"] = "http://auth_success";
     }
     next(std::move(res));
@@ -42,9 +43,9 @@ struct HTTPAuthMiddleware {
 
 // Middleware 2: Transforms referer header (our data carrier) to uppercase
 struct HTTPTransformMiddleware {
-  template <typename Next, typename Respond>
-  void preprocess_request(HTTPContext* ctx, HTTPRequest req, Next next,
-                          Respond) {
+  template <typename Pipeline, typename Next, typename Respond>
+  void preprocess_request(Pipeline* pipeline, uint64_t token, HTTPRequest req,
+                          Next next, Respond) {
     auto it = req.headers.find("referer");
     if (it != req.headers.end()) {
       std::string s = it->second;
@@ -55,8 +56,9 @@ struct HTTPTransformMiddleware {
     next(std::move(req));
   }
 
-  template <typename Next>
-  void postprocess_response(HTTPContext* ctx, HTTPResponse res, Next next) {
+  template <typename Pipeline, typename Next>
+  void postprocess_response(Pipeline* pipeline, uint64_t token,
+                            HTTPResponse res, Next next) {
     next(std::move(res));
   }
 };
@@ -72,7 +74,7 @@ class TestHTTPPipelineHandler
             ctx, std::move(final_out)) {}
 
   template <typename Respond>
-  void handle(HTTPRequest req, Respond respond) {
+  void handle(uint64_t token, HTTPRequest req, Respond respond) {
     HTTPResponse res;
     res.status_code = 200;
     auto it = req.headers.find("referer");
@@ -103,7 +105,7 @@ TEST_F(HTTPPipelineTest, Unauthorized) {
   req.headers["authorization"] = "wrong_key";
   req.headers["referer"] = "hello";
 
-  handler.on_data(std::move(req));
+  handler.on_data(0, std::move(req));
 
   EXPECT_EQ(final_response.status_code, 401);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
@@ -121,7 +123,7 @@ TEST_F(HTTPPipelineTest, SuccessfulFlow) {
   req.headers["authorization"] = "secret_key";
   req.headers["referer"] = "hello synapse";
 
-  handler.on_data(std::move(req));
+  handler.on_data(0, std::move(req));
 
   EXPECT_EQ(final_response.status_code, 200);
 
@@ -205,7 +207,7 @@ class HTTPMuxPipelineHandler
             ctx, std::move(final_out)) {}
 
   template <typename Respond>
-  void handle(HTTPResponse res, Respond respond) {
+  void handle(uint64_t token, HTTPResponse res, Respond respond) {
     respond(std::move(res));
   }
 };
@@ -219,7 +221,7 @@ TEST_F(HTTPPipelineTest, MuxGetUserRoute) {
   req.method = HTTPMethod::Get;
   req.request_uri = "/user";
 
-  handler.on_data(std::move(req));
+  handler.on_data(0, std::move(req));
 
   EXPECT_EQ(final_response.status_code, 200);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
@@ -236,7 +238,7 @@ TEST_F(HTTPPipelineTest, MuxPostDataRoute) {
   req.method = HTTPMethod::Post;
   req.request_uri = "/data";
 
-  handler.on_data(std::move(req));
+  handler.on_data(0, std::move(req));
 
   EXPECT_EQ(final_response.status_code, 201);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
@@ -253,7 +255,7 @@ TEST_F(HTTPPipelineTest, MuxNotFoundRoute) {
   req.method = HTTPMethod::Get;
   req.request_uri = "/unknown";
 
-  handler.on_data(std::move(req));
+  handler.on_data(0, std::move(req));
 
   EXPECT_EQ(final_response.status_code, 404);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));

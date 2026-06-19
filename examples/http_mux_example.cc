@@ -75,10 +75,50 @@ struct ExampleErrorGenerator {
   }
 };
 
+// Real-world Stateful Profiling Middleware
+struct RequestProfiler {
+  struct SessionContext {
+    int total_requests = 0;
+  };
+
+  struct MessageContext {
+    std::chrono::steady_clock::time_point start_time;
+  };
+
+  template <typename Pipeline, typename Next, typename Respond>
+  void preprocess_request(Pipeline* pipeline, uint64_t token,
+                          synapse::HTTPRequest req, Next next,
+                          Respond respond) {
+    auto& session = pipeline->template get_session_state<RequestProfiler>();
+    session.total_requests++;
+
+    auto& msg = pipeline->template get_message_state<RequestProfiler>(token);
+    msg.start_time = std::chrono::steady_clock::now();
+
+    std::cout << "[Server Log] [Req #" << session.total_requests
+              << "] Processing " << req.request_uri << std::endl;
+    next(std::move(req));
+  }
+
+  template <typename Pipeline, typename Next>
+  void postprocess_response(Pipeline* pipeline, uint64_t token,
+                            synapse::HTTPResponse res, Next next) {
+    auto& msg = pipeline->template get_message_state<RequestProfiler>(token);
+    auto duration = std::chrono::steady_clock::now() - msg.start_time;
+    auto ms = std::chrono::duration_cast<std::chrono::microseconds>(duration)
+                  .count() /
+              1000.0;
+
+    res.headers["X-Response-Time"] = std::to_string(ms) + "ms";
+    std::cout << "[Server Log] Completed in " << ms << "ms" << std::endl;
+    next(std::move(res));
+  }
+};
+
 // Pipeline definition
 class HTTPMuxPipeline
     : public synapse::PipelineHandler<
-          HTTPMuxPipeline, HTTPContext, synapse::HTTPResponse,
+          HTTPMuxPipeline, HTTPContext, synapse::HTTPResponse, RequestProfiler,
           synapse::Router<
               ExampleExtractor, ExampleReattacher, ExampleErrorGenerator,
               synapse::Route<RouteID::GET_HELLO, HelloRouteHandler>,
@@ -88,6 +128,7 @@ class HTTPMuxPipeline
                   std::function<void(synapse::HTTPResponse)> final_out)
       : synapse::PipelineHandler<
             HTTPMuxPipeline, HTTPContext, synapse::HTTPResponse,
+            RequestProfiler,
             synapse::Router<
                 ExampleExtractor, ExampleReattacher, ExampleErrorGenerator,
                 synapse::Route<RouteID::GET_HELLO, HelloRouteHandler>,
@@ -95,7 +136,9 @@ class HTTPMuxPipeline
             ctx, std::move(final_out)) {}
 
   template <typename Respond>
-  void handle(synapse::HTTPResponse res, Respond respond) {
+  void handle(uint64_t token, synapse::HTTPResponse res, Respond respond) {
+    int count = this->get_session_state<RequestProfiler>().total_requests;
+    res.headers["X-Request-Index"] = std::to_string(count);
     respond(std::move(res));
   }
 };
@@ -126,7 +169,7 @@ int main() {
           promise.set_value(std::move(res));
         });
 
-        pipeline.on_data(request);
+        pipeline.on_data(0, request);
         return future.get();
       });
 
@@ -146,8 +189,7 @@ int main() {
               << std::endl;
 
     synapse::open_http(
-        &scheduler, std::move(req),
-        [&](const synapse::HTTPResponse& response) {
+        &scheduler, std::move(req), [&](const synapse::HTTPResponse& response) {
           std::cout << "[Client] Response for " << path
                     << ": Status=" << response.status_code << std::endl;
           for (const auto& [k, v] : response.headers) {

@@ -34,17 +34,19 @@ struct RLE {
       : reader_(impl::create_rle_reader(LengthSize)),
         writer_(impl::create_rle_writer(LengthSize)) {}
 
-  template <typename Context, typename Next, typename Respond>
-  void preprocess_request(Context* ctx, std::vector<uint8_t>&& data, Next next,
+  template <typename Pipeline, typename Next, typename Respond>
+  void preprocess_request(Pipeline* pipeline, uint64_t token,
+                          std::vector<uint8_t> data, Next next,
                           Respond respond) {
     while (reader_->feed(data)) {
       next(reader_->consume());
     }
   }
 
-  template <typename Context, typename Input, typename Next>
-  void postprocess_response(Context* ctx, Input&& data, Next next) {
-    next(writer_->encode(data));
+  template <typename Pipeline, typename Next, typename Input>
+  void postprocess_response(Pipeline* pipeline, uint64_t token, Input&& data,
+                            Next next) {
+    next(writer_->encode(std::forward<Input>(data)));
   }
 
   std::unique_ptr<impl::RLEReader> reader_;

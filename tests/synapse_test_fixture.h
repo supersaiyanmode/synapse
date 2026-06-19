@@ -25,7 +25,7 @@ class SynapseCommonFixture : public ::testing::Test {
   }
 
   void new_connection(const std::string& path,
-                       WebSocketConnectionFactory factory) {
+                      WebSocketConnectionFactory factory) {
     std::string url = "ws://127.0.0.1:" + std::to_string(kTestPort) + path;
     open_websocket(&client_scheduler_, url, std::move(factory));
   }

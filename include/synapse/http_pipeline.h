@@ -4,6 +4,7 @@
 #include <synapse/http_server.h>
 #include <synapse/pipeline.h>
 
+#include <atomic>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -17,7 +18,9 @@ HTTPAsyncHandler make_http_pipeline(Context* ctx) {
         ctx, [pipeline, respond = std::move(respond)](HTTPResponse res) {
           respond(std::move(res));
         });
-    pipeline->on_data(std::move(req));
+    static std::atomic<uint64_t> counter{1};
+    uint64_t token = counter.fetch_add(1, std::memory_order_relaxed);
+    pipeline->on_data(token, std::move(req));
   };
 }
 

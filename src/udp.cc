@@ -1,7 +1,6 @@
+#include <arpa/inet.h>
 #include <libwebsockets.h>
 #include <synapse/udp.h>
-
-#include <arpa/inet.h>
 #include <sys/socket.h>
 
 #include <cstring>
@@ -54,7 +53,8 @@ class UDPSocketImpl : public std::enable_shared_from_this<UDPSocketImpl> {
     }
 
     wsi_ = lws_create_adopt_udp(vhost_, "0.0.0.0", port_, LWS_CAUDP_BIND,
-                                "synapse-udp", nullptr, nullptr, nullptr, nullptr, nullptr);
+                                "synapse-udp", nullptr, nullptr, nullptr,
+                                nullptr, nullptr);
     if (!wsi_) {
       lws_context_destroy(context_);
       context_ = nullptr;
@@ -107,15 +107,11 @@ class UDPSocketImpl : public std::enable_shared_from_this<UDPSocketImpl> {
  private:
   void schedule_service() {
     auto self = shared_from_this();
-    scheduler_->schedule(
-        [self]() {
-          self->service();
-        },
-        kServiceInterval);
+    scheduler_->schedule([self]() { self->service(); }, kServiceInterval);
   }
 
-  static int callback_udp(lws* wsi, enum lws_callback_reasons reason, void* user,
-                          void* in, size_t len) {
+  static int callback_udp(lws* wsi, enum lws_callback_reasons reason,
+                          void* user, void* in, size_t len) {
     auto* context = lws_get_context(wsi);
     auto* self = static_cast<UDPSocketImpl*>(lws_context_user(context));
     if (!self) return 0;
@@ -130,7 +126,8 @@ class UDPSocketImpl : public std::enable_shared_from_this<UDPSocketImpl> {
 
         UDPEndpoint sender;
         char ip[128];
-        lws_sa46_write_numeric_address(const_cast<lws_sockaddr46*>(&udp->sa46), ip, sizeof(ip));
+        lws_sa46_write_numeric_address(const_cast<lws_sockaddr46*>(&udp->sa46),
+                                       ip, sizeof(ip));
         sender.ip = ip;
         sender.port = ntohs(udp->sa46.sa4.sin_port);
 
@@ -152,7 +149,8 @@ class UDPSocketImpl : public std::enable_shared_from_this<UDPSocketImpl> {
           sa46.sa4.sin_port = htons(msg.target.port);
 
           sendto(lws_get_socket_fd(wsi), msg.data.data(), msg.data.size(), 0,
-                 reinterpret_cast<struct sockaddr*>(&sa46.sa4), sizeof(sa46.sa4));
+                 reinterpret_cast<struct sockaddr*>(&sa46.sa4),
+                 sizeof(sa46.sa4));
         }
         break;
       }
