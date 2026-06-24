@@ -1,6 +1,7 @@
 #ifndef SYNAPSE_PIPELINE_H_
 #define SYNAPSE_PIPELINE_H_
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <tuple>
