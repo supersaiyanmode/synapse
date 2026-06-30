@@ -39,7 +39,7 @@ class RLEIntegrationHandler
   template <typename Respond>
   void handle(uint64_t token, std::string data, Respond respond) {
     respond("Echo: " + data);
-    this->send_data(token, "ServerInitiated: " + data);
+    this->send_data("ServerInitiated: " + data);
   }
 
  private:

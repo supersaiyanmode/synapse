@@ -171,7 +171,7 @@ class PipelineHandler {
   }
 
   template <typename Input>
-  void send_data(uint64_t token, Input data) {
+  void send_data(Input data) {
     auto final_respond = [this](auto&& response_data) {
       if (final_out_) {
         final_out_(std::forward<decltype(response_data)>(response_data));
@@ -183,8 +183,7 @@ class PipelineHandler {
             std::move(final_respond));
 
     // For backward paths initiated by sender, token is the pointer to local_ctx
-    uint64_t sender_token =
-        token ? token : reinterpret_cast<uint64_t>(local_ctx.get());
+    uint64_t sender_token = reinterpret_cast<uint64_t>(local_ctx.get());
 
     impl::backward_impl<static_cast<int>(sizeof...(Steps)) - 1>(
         static_cast<Derived*>(this), steps_, sender_token,
