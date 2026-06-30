@@ -160,16 +160,6 @@ class PipelineHandler {
 
   explicit PipelineHandler(GlobalCtx* global_ctx,
                            std::function<void(OutputType)> final_out)
-      : global_ctx_(global_ctx), steps_() {
-    if (final_out) {
-      final_out_ = [out = std::move(final_out)](uint64_t, OutputType data) {
-        out(std::move(data));
-      };
-    }
-  }
-
-  explicit PipelineHandler(GlobalCtx* global_ctx,
-                           std::function<void(uint64_t, OutputType)> final_out)
       : global_ctx_(global_ctx), steps_(), final_out_(std::move(final_out)) {}
 
   ~PipelineHandler() = default;
@@ -182,9 +172,9 @@ class PipelineHandler {
 
   template <typename Input>
   void send_data(uint64_t token, Input data) {
-    auto final_respond = [this, token](auto&& response_data) {
+    auto final_respond = [this](auto&& response_data) {
       if (final_out_) {
-        final_out_(token, std::forward<decltype(response_data)>(response_data));
+        final_out_(std::forward<decltype(response_data)>(response_data));
       }
     };
     auto local_ctx = std::make_shared<MessageContextTuple>();
@@ -263,10 +253,9 @@ class PipelineHandler {
     uint64_t actual_token =
         token ? token : reinterpret_cast<uint64_t>(local_ctx.get());
 
-    auto final_respond = [this, actual_token](auto&& response_data) {
+    auto final_respond = [this](auto&& response_data) {
       if (final_out_) {
-        final_out_(actual_token,
-                   std::forward<decltype(response_data)>(response_data));
+        final_out_(std::forward<decltype(response_data)>(response_data));
       }
     };
 
@@ -288,7 +277,7 @@ class PipelineHandler {
  protected:
   GlobalCtx* global_ctx_;
   FullStepsTuple steps_;
-  std::function<void(uint64_t, OutputType)> final_out_;
+  std::function<void(OutputType)> final_out_;
   SessionContextTuple session_contexts_;
 };
 
