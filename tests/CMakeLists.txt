@@ -9,13 +9,16 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(synapse_tests
     test_main.cpp
-    http_client_test.cc
-    http_server_test.cc
-    http_pipeline_test.cc
-    websocket_test.cc
-    websocket_pipeline_test.cc
-    udp_test.cc
-    rle_test.cc
+    pipeline/test_basic_pipeline.cc
+    pipeline/test_context_in_pipeline.cc
+    pipeline/test_pipeline_routing.cc
+    pipeline/test_http_pipeline_routing.cc
+    pipeline/test_rle_pipeline.cc
+    http/test_http_basic.cc
+    http/test_http_pipeline.cc
+    websocket/test_websocket_basic.cc
+    websocket/test_websocket_pipeline.cc
+    udp/test_udp_basic.cc
 )
 
 target_compile_features(synapse_tests PRIVATE cxx_std_17)

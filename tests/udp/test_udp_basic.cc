@@ -1,8 +1,19 @@
+/**
+ * @file test_udp_basic.cc
+ * @brief Tests basic UDP socket operations, sending, receiving, and echoing.
+ *
+ * Common Setup:
+ * - ThreadedScheduler: provides the LWS event loop in a background thread.
+ * - Test cases execute E2E data transfer over loopback interface.
+ */
+
 #include <gtest/gtest.h>
 #include <synapse/threaded_scheduler.h>
 #include <synapse/udp.h>
 
+#include <chrono>
 #include <future>
+#include <vector>
 
 namespace synapse {
 
@@ -17,6 +28,7 @@ TEST_F(UDPTest, BasicSendReceive) {
 
   std::vector<uint8_t> expected_payload = {'h', 'e', 'l', 'l', 'o'};
 
+  // Use port 40789 for UDP testing
   auto socket_receiver = create_udp_socket(
       &scheduler_, 40789,
       [&promise](UDPEndpoint sender, std::vector<uint8_t> payload) {
@@ -32,12 +44,8 @@ TEST_F(UDPTest, BasicSendReceive) {
 
   socket_sender->send_to({"127.0.0.1", 40789}, expected_payload);
 
-  if (future.wait_for(std::chrono::seconds(5)) == std::future_status::ready) {
-    auto payload = future.get();
-    EXPECT_EQ(payload, expected_payload);
-  } else {
-    FAIL() << "Timed out waiting for UDP packet";
-  }
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  EXPECT_EQ(future.get(), expected_payload);
 }
 
 TEST_F(UDPTest, Echo) {

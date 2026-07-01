@@ -9,6 +9,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <thread>
 
 namespace synapse {
 
@@ -22,12 +23,17 @@ class SynapseCommonFixture : public ::testing::Test {
       throw std::runtime_error("Failed to create HTTP server on port " +
                                std::to_string(kTestPort));
     }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 
   void new_connection(const std::string& path,
                       WebSocketConnectionFactory factory) {
     std::string url = "ws://127.0.0.1:" + std::to_string(kTestPort) + path;
-    open_websocket(&client_scheduler_, url, std::move(factory));
+    client_scheduler_.schedule(
+        [this, url, factory = std::move(factory)]() mutable {
+          open_websocket(&client_scheduler_, url, std::move(factory));
+        },
+        std::chrono::milliseconds(0));
   }
 
   template <typename HandlerType>
