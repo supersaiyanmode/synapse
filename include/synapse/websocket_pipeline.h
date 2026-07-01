@@ -7,6 +7,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace synapse {
@@ -35,8 +36,8 @@ class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
 
 template <typename Factory>
 auto make_per_connection_websocket_pipeline(Factory factory) {
-  using PipelineType =
-      decltype(factory([](std::vector<uint8_t>) {}))::element_type;
+  using PipelineType = typename std::invoke_result_t<
+      Factory, std::function<void(std::vector<uint8_t>)>>::element_type;
 
   return std::make_unique<WebSocketController>(
       [factory = std::move(factory)](WebSocketConnection conn) {
