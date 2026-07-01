@@ -14,11 +14,15 @@ namespace synapse {
 template <typename Handler, typename Context>
 HTTPAsyncHandler make_http_pipeline(Context* ctx) {
   return [ctx](HTTPRequest req, HTTPResponder respond) {
-    auto pipeline = std::make_shared<Handler>(
-        ctx, [pipeline, respond = std::move(respond)](HTTPResponse res) {
+    auto p_handler = new Handler*(nullptr);
+    *p_handler = new Handler(
+        ctx, [p_handler, respond = std::move(respond)](HTTPResponse res) {
           respond(std::move(res));
+          auto h = *p_handler;
+          delete p_handler;
+          delete h;
         });
-    pipeline->on_data(std::move(req));
+    (*p_handler)->on_data(std::move(req));
   };
 }
 

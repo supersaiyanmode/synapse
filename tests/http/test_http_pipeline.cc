@@ -22,6 +22,7 @@
 #include "../synapse_test_fixture.h"
 
 namespace synapse {
+namespace {
 
 struct HTTPContext {
   std::string api_key;
@@ -163,4 +164,5 @@ TEST_F(HTTPPipelineTest, SuccessfulFlow) {
   EXPECT_EQ(res.headers["location"], "http://auth_success");
 }
 
+}  // namespace
 }  // namespace synapse
