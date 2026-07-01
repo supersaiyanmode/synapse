@@ -1,6 +1,7 @@
 #ifndef SYNAPSE_PIPELINE_H_
 #define SYNAPSE_PIPELINE_H_
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -12,7 +13,7 @@ namespace synapse {
 
 struct RawPipeline {
   virtual ~RawPipeline() = default;
-  virtual void on_data(uint64_t token, std::vector<uint8_t> data) = 0;
+  virtual void on_data(std::vector<uint8_t> data) = 0;
 };
 
 namespace impl {
@@ -166,7 +167,9 @@ class PipelineHandler {
 
   // Generic on_data
   template <typename Input>
-  void on_data(uint64_t token, Input data) {
+  void on_data(Input data) {
+    static std::atomic<uint64_t> counter{1};
+    uint64_t token = counter.fetch_add(1, std::memory_order_relaxed);
     on_data_impl<Input>(token, std::move(data));
   }
 

@@ -64,7 +64,7 @@ TEST_F(RLETest, FullFlow) {
   packet[3] = len & 0xFF;
   std::copy(input.begin(), input.end(), packet.begin() + 4);
 
-  handler.on_data(0, std::move(packet));
+  handler.on_data(std::move(packet));
 
   ASSERT_EQ(msgs.size(), 2);
 
@@ -97,7 +97,7 @@ TEST_F(RLETest, MultipleMessagesInOnePacket) {
     std::copy(m.begin(), m.end(), packet.begin() + start + 4);
   }
 
-  handler.on_data(0, std::move(packet));
+  handler.on_data(std::move(packet));
 
   ASSERT_EQ(msgs.size(), 4);
 
@@ -121,15 +121,15 @@ TEST_F(RLETest, FragmentedMessages) {
 
   // Send "hello" in 3 chunks
   std::vector<uint8_t> chunk1 = {0, 0};
-  handler.on_data(0, std::move(chunk1));
+  handler.on_data(std::move(chunk1));
   EXPECT_EQ(msgs.size(), 0);
 
   std::vector<uint8_t> chunk2 = {0, 5, 'h', 'e'};
-  handler.on_data(0, std::move(chunk2));
+  handler.on_data(std::move(chunk2));
   EXPECT_EQ(msgs.size(), 0);
 
   std::vector<uint8_t> chunk3 = {'l', 'l', 'o'};
-  handler.on_data(0, std::move(chunk3));
+  handler.on_data(std::move(chunk3));
 
   ASSERT_EQ(msgs.size(), 2);
 

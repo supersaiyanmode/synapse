@@ -169,7 +169,7 @@ int main() {
           promise.set_value(std::move(res));
         });
 
-        pipeline.on_data(0, request);
+        pipeline.on_data(request);
         return future.get();
       });
 
