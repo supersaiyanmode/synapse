@@ -105,7 +105,7 @@ TEST_F(HTTPPipelineTest, Unauthorized) {
   req.headers["authorization"] = "wrong_key";
   req.headers["referer"] = "hello";
 
-  handler.on_data(0, std::move(req));
+  handler.on_data(std::move(req));
 
   EXPECT_EQ(final_response.status_code, 401);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
@@ -123,7 +123,7 @@ TEST_F(HTTPPipelineTest, SuccessfulFlow) {
   req.headers["authorization"] = "secret_key";
   req.headers["referer"] = "hello synapse";
 
-  handler.on_data(0, std::move(req));
+  handler.on_data(std::move(req));
 
   EXPECT_EQ(final_response.status_code, 200);
 
@@ -221,7 +221,7 @@ TEST_F(HTTPPipelineTest, MuxGetUserRoute) {
   req.method = HTTPMethod::Get;
   req.request_uri = "/user";
 
-  handler.on_data(0, std::move(req));
+  handler.on_data(std::move(req));
 
   EXPECT_EQ(final_response.status_code, 200);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
@@ -238,7 +238,7 @@ TEST_F(HTTPPipelineTest, MuxPostDataRoute) {
   req.method = HTTPMethod::Post;
   req.request_uri = "/data";
 
-  handler.on_data(0, std::move(req));
+  handler.on_data(std::move(req));
 
   EXPECT_EQ(final_response.status_code, 201);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));
@@ -255,7 +255,7 @@ TEST_F(HTTPPipelineTest, MuxNotFoundRoute) {
   req.method = HTTPMethod::Get;
   req.request_uri = "/unknown";
 
-  handler.on_data(0, std::move(req));
+  handler.on_data(std::move(req));
 
   EXPECT_EQ(final_response.status_code, 404);
   ASSERT_TRUE(std::holds_alternative<std::string>(final_response.body));

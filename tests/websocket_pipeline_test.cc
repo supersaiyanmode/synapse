@@ -176,7 +176,7 @@ TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
   });
 
   std::string input = "bad_format";
-  handler.on_data(0, std::vector<uint8_t>(input.begin(), input.end()));
+  handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
   EXPECT_EQ(response_str, "error:bad_format");
 }
 
@@ -187,7 +187,7 @@ TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
   });
 
   std::string input = "data:wrong";
-  handler.on_data(0, std::vector<uint8_t>(input.begin(), input.end()));
+  handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
   EXPECT_EQ(response_str, "data:bad_auth (req#1)");
 }
 
@@ -198,7 +198,7 @@ TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
   });
 
   std::string input = "data:secret123";
-  handler.on_data(0, std::vector<uint8_t>(input.begin(), input.end()));
+  handler.on_data(std::vector<uint8_t>(input.begin(), input.end()));
   EXPECT_EQ(response_str, "data:auth_ok (req#1)");
 }
 
@@ -209,17 +209,17 @@ TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
   });
 
   std::string input1 = "data:secret123";
-  handler.on_data(0, std::vector<uint8_t>(input1.begin(), input1.end()));
+  handler.on_data(std::vector<uint8_t>(input1.begin(), input1.end()));
   ASSERT_EQ(responses.size(), 1);
   EXPECT_EQ(responses[0], "data:auth_ok (req#1)");
 
   std::string input2 = "data:hello";
-  handler.on_data(0, std::vector<uint8_t>(input2.begin(), input2.end()));
+  handler.on_data(std::vector<uint8_t>(input2.begin(), input2.end()));
   ASSERT_EQ(responses.size(), 2);
   EXPECT_EQ(responses[1], "data:hello!! (req#2)");
 
   std::string input3 = "data:world";
-  handler.on_data(0, std::vector<uint8_t>(input3.begin(), input3.end()));
+  handler.on_data(std::vector<uint8_t>(input3.begin(), input3.end()));
   ASSERT_EQ(responses.size(), 3);
   EXPECT_EQ(responses[2], "data:world!! (req#3)");
 }
@@ -292,7 +292,7 @@ TEST_F(PipelineIntegrationTest, MuxRouteA) {
       [&response](std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {1, 'h', 'e', 'l', 'l', 'o'};
-  handler.on_data(0, std::move(input));
+  handler.on_data(std::move(input));
 
   ASSERT_FALSE(response.empty());
   EXPECT_EQ(response[0], 1);
@@ -306,7 +306,7 @@ TEST_F(PipelineIntegrationTest, MuxRouteB) {
       [&response](std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {2, 'w', 'o', 'r', 'l', 'd'};
-  handler.on_data(0, std::move(input));
+  handler.on_data(std::move(input));
 
   ASSERT_FALSE(response.empty());
   EXPECT_EQ(response[0], 2);
@@ -320,7 +320,7 @@ TEST_F(PipelineIntegrationTest, MuxInvalidRoute) {
       [&response](std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {99, 't', 'e', 's', 't'};
-  handler.on_data(0, std::move(input));
+  handler.on_data(std::move(input));
 
   std::string response_str(response.begin(), response.end());
   EXPECT_EQ(response_str, "error:invalid_route");
@@ -353,7 +353,7 @@ TEST_F(PipelineIntegrationTest, GetLocalContextFromHandler) {
       &conn_ctx, [&response](std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {'t', 'e', 's', 't'};
-  handler.on_data(0, std::move(input));
+  handler.on_data(std::move(input));
 
   ASSERT_FALSE(response.empty());
   std::string response_payload(response.begin(), response.end());
@@ -372,13 +372,13 @@ TEST_F(PipelineIntegrationTest, GetMiddlewareState) {
   // Send bad auth
   std::string bad_str = "data:bad";
   std::vector<uint8_t> bad_auth(bad_str.begin(), bad_str.end());
-  handler.on_data(0, std::move(bad_auth));
+  handler.on_data(std::move(bad_auth));
   EXPECT_FALSE(handler.get_session_state<Auth>().auth_done);
 
   // Send correct auth
   std::string correct_str = "data:secret123";
   std::vector<uint8_t> correct_auth(correct_str.begin(), correct_str.end());
-  handler.on_data(0, std::move(correct_auth));
+  handler.on_data(std::move(correct_auth));
 
   // Verify state changed inside Auth middleware
   EXPECT_TRUE(handler.get_session_state<Auth>().auth_done);
