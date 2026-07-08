@@ -1,17 +1,15 @@
 /**
  * @file test_websocket_basic.cc
  * @brief Tests basic WebSocket Client and Server functionality using the
- * per-connection pipeline API.
+ * raw WebSocketConnectionHandler API (no pipeline).
  *
  * Common Setup:
  * - SynapseCommonFixture: HTTP/WS server running on port 40789.
- * - EchoPipeline: Simple server-side pipeline that echoes back received frames.
- * - ClientHandler: Client-side connection handler that processes replies.
+ * - EchoHandler: Simple server-side handler that echoes back received frames.
  */
 
 #include <gtest/gtest.h>
 #include <synapse/websocket.h>
-#include <synapse/websocket_pipeline.h>
 
 #include <chrono>
 #include <future>
@@ -24,15 +22,24 @@
 namespace synapse {
 namespace {
 
-class EchoPipeline {
+class EchoHandler : public WebSocketConnectionHandler {
  public:
-  explicit EchoPipeline(std::function<void(std::vector<uint8_t>)> responder)
-      : responder_(std::move(responder)) {}
+  using WebSocketConnectionHandler::WebSocketConnectionHandler;
 
-  void on_data(std::vector<uint8_t> data) { responder_(std::move(data)); }
+  void on_data(std::vector<uint8_t> data) override { send(std::move(data)); }
+};
+
+class ClientHandler : public WebSocketConnectionHandler {
+ public:
+  ClientHandler(WebSocketConnection conn, std::promise<std::string>& p)
+      : WebSocketConnectionHandler(std::move(conn)), promise_(p) {}
+
+  void on_data(std::vector<uint8_t> data) override {
+    promise_.set_value(std::string(data.begin(), data.end()));
+  }
 
  private:
-  std::function<void(std::vector<uint8_t>)> responder_;
+  std::promise<std::string>& promise_;
 };
 
 class WebSocketBasicTest : public SynapseCommonFixture {};
@@ -40,23 +47,17 @@ class WebSocketBasicTest : public SynapseCommonFixture {};
 TEST_F(WebSocketBasicTest, EndToEndEcho) {
   server_->register_handler(
       "/ws_echo",
-      make_per_connection_websocket_server_pipeline([](auto responder) {
-        return std::make_unique<EchoPipeline>(std::move(responder));
+      std::make_unique<WebSocketController>([](WebSocketConnection conn) {
+        return std::make_unique<EchoHandler>(std::move(conn));
       }));
 
   std::promise<std::string> promise;
   auto future = promise.get_future();
 
-  auto client_factory =
-      make_websocket_client_pipeline([&promise](auto responder) {
-        return std::make_unique<EchoPipeline>(
-            [&promise](std::vector<uint8_t> data) {
-              promise.set_value(std::string(data.begin(), data.end()));
-            });
+  auto* client = connect<WebSocketConnectionHandler>(
+      "/ws_echo", [&promise](WebSocketConnection conn) {
+        return std::make_unique<ClientHandler>(std::move(conn), promise);
       });
-
-  auto* client = connect<WebSocketConnectionHandler>("/ws_echo",
-                                                     std::move(client_factory));
 
   ASSERT_NE(client, nullptr);
 
