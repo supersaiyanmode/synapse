@@ -6,3 +6,6 @@ target_link_libraries(http_mux_example PRIVATE synapse)
 
 add_executable(websocket_pipeline_example websocket_pipeline_example.cc)
 target_link_libraries(websocket_pipeline_example PRIVATE synapse)
+
+add_executable(pipeline_lifecycle_example pipeline_lifecycle_example.cc)
+target_link_libraries(pipeline_lifecycle_example PRIVATE synapse)

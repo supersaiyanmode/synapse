@@ -147,6 +147,20 @@ void backward_impl(Pipeline* pipeline, Tuple& steps, uint64_t token,
   }
 }
 
+template <typename Step, typename = void>
+struct has_on_pipeline_start : std::false_type {};
+
+template <typename Step>
+struct has_on_pipeline_start<
+    Step, std::void_t<decltype(std::declval<Step&>().on_pipeline_start(
+              std::declval<int*>(), std::declval<uint64_t>(),
+              std::declval<std::function<void(int)>>()))>>
+    : std::true_type {};
+
+template <typename Step>
+inline constexpr bool has_on_pipeline_start_v =
+    has_on_pipeline_start<Step>::value;
+
 }  // namespace impl
 
 template <typename Derived, typename GlobalCtx, typename OutputType,
@@ -194,6 +208,8 @@ class PipelineHandler {
   }
 
   GlobalCtx* global_ctx() const { return global_ctx_; }
+
+  void start() { start_steps<0>(); }
 
   template <typename Step>
   auto& get_session_state() {
@@ -247,6 +263,35 @@ class PipelineHandler {
   }
 
  private:
+  template <size_t I>
+  void start_steps() {
+    if constexpr (I < sizeof...(Steps)) {
+      using Step = std::tuple_element_t<I, FullStepsTuple>;
+      if constexpr (impl::has_on_pipeline_start_v<Step>) {
+        auto final_respond = [this](auto&& response_data) {
+          if (final_out_) {
+            final_out_(
+                std::forward<decltype(response_data)>(response_data));
+          }
+        };
+        auto shared_respond =
+            std::make_shared<std::decay_t<decltype(final_respond)>>(
+                std::move(final_respond));
+
+        auto respond = [this, shared_respond](auto&& resp_input) mutable {
+          impl::backward_impl<static_cast<int>(I) - 1>(
+              static_cast<Derived*>(this), steps_, /*token=*/0,
+              shared_respond,
+              std::forward<decltype(resp_input)>(resp_input));
+        };
+
+        std::get<I>(steps_).on_pipeline_start(
+            static_cast<Derived*>(this), /*token=*/0, std::move(respond));
+      }
+      start_steps<I + 1>();
+    }
+  }
+
   template <typename Input>
   void on_data_impl(uint64_t token, Input data) {
     auto local_ctx = std::make_shared<MessageContextTuple>();

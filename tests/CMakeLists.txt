@@ -14,6 +14,7 @@ add_executable(synapse_tests
     pipeline/test_pipeline_routing.cc
     pipeline/test_http_pipeline_routing.cc
     pipeline/test_rle_pipeline.cc
+    pipeline/test_pipeline_lifecycle.cc
     http/test_http_basic.cc
     http/test_http_pipeline.cc
     websocket/test_websocket_basic.cc

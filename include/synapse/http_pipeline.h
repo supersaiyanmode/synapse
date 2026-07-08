@@ -22,6 +22,7 @@ HTTPAsyncHandler make_http_pipeline(Context* ctx) {
           delete p_handler;
           delete h;
         });
+    (*p_handler)->start();
     (*p_handler)->on_data(std::move(req));
   };
 }

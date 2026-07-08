@@ -27,7 +27,9 @@ class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
   WebSocketPipelineWrapper(WebSocketConnection conn, Factory factory)
       : WebSocketConnectionHandler(std::move(conn)),
         pipeline_(factory(
-            [this](std::vector<uint8_t> data) { send(std::move(data)); })) {}
+            [this](std::vector<uint8_t> data) { send(std::move(data)); })) {
+    pipeline_->start();
+  }
 
   void on_data(std::vector<uint8_t> data) override {
     pipeline_->on_data(std::move(data));
