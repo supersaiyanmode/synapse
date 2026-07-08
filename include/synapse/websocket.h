@@ -45,12 +45,17 @@ struct RawWebSocketController {
   virtual void on_data(WebSocketConnection conn, std::vector<uint8_t> data) = 0;
 };
 
+/**
+ * @brief Handles a single connection. Typically used by WebSocket client.
+ */
 struct WebSocketConnectionHandler {
   explicit WebSocketConnectionHandler(WebSocketConnection conn)
       : conn_(std::move(conn)) {}
   virtual ~WebSocketConnectionHandler() = default;
 
   virtual void on_data(std::vector<uint8_t> data) = 0;
+
+  void send(std::vector<uint8_t> data) { conn_.send(std::move(data)); }
 
  protected:
   WebSocketConnection conn_;
@@ -60,6 +65,11 @@ using WebSocketConnectionFactory =
     std::function<std::unique_ptr<WebSocketConnectionHandler>(
         WebSocketConnection)>;
 
+/**
+ * @brief Invokes the factory for each connection, and lets the resulting
+ *        WebSocketConnectionHandler handle said connection. Typically used by
+ *        server that handles multiple connections.
+ */
 struct WebSocketController : public RawWebSocketController {
   explicit WebSocketController(WebSocketConnectionFactory factory);
   ~WebSocketController() override = default;

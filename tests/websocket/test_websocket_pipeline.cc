@@ -6,7 +6,8 @@
  * - PipelineContext: shared global context.
  * - IncrementingMiddleware: tracks a session-isolated counter on each request.
  * - WebSocketPipelineHandler: handles incoming frames and replies back.
- * - PipelineClientHandler: client connection handler helper for managing assertions.
+ * - PipelineClientHandler: client connection handler helper for managing
+ * assertions.
  */
 
 #include <gtest/gtest.h>
@@ -28,12 +29,13 @@ namespace synapse {
 
 class WebSocketPipelineTest : public SynapseCommonFixture {};
 
-class PipelineClientHandler : public WebSocketConnectionHandler {
+class PipelineClientHandler {
  public:
-  explicit PipelineClientHandler(WebSocketConnection conn)
-      : WebSocketConnectionHandler(std::move(conn)) {}
+  explicit PipelineClientHandler(
+      std::function<void(std::vector<uint8_t>)> responder)
+      : responder_(std::move(responder)) {}
 
-  void on_data(std::vector<uint8_t> data) override {
+  void on_data(std::vector<uint8_t> data) {
     std::string msg(data.begin(), data.end());
     std::lock_guard<std::mutex> lock(mutex_);
     if (!promises_.empty()) {
@@ -45,7 +47,7 @@ class PipelineClientHandler : public WebSocketConnectionHandler {
   }
 
   void send(const std::string& msg) {
-    conn_.send(std::vector<uint8_t>(msg.begin(), msg.end()));
+    responder_(std::vector<uint8_t>(msg.begin(), msg.end()));
   }
 
   std::future<std::string> expect_message() {
@@ -62,6 +64,7 @@ class PipelineClientHandler : public WebSocketConnectionHandler {
   }
 
  private:
+  std::function<void(std::vector<uint8_t>)> responder_;
   std::mutex mutex_;
   std::vector<std::string> received_messages_;
   std::queue<std::promise<std::string>> promises_;
@@ -117,35 +120,49 @@ TEST_F(WebSocketPipelineTest, PerConnectionPipelineTest) {
   PipelineContext pipeline_ctx;
 
   server_->register_handler(
-      "/ws_pipeline",
-      make_per_connection_websocket_pipeline([&pipeline_ctx](auto responder) {
-        return std::make_unique<WebSocketPipelineHandler>(&pipeline_ctx,
-                                                          std::move(responder));
-      }));
+      "/ws_pipeline", make_per_connection_websocket_server_pipeline(
+                          [&pipeline_ctx](auto responder) {
+                            return std::make_unique<WebSocketPipelineHandler>(
+                                &pipeline_ctx, std::move(responder));
+                          }));
 
-  auto* client1 = connect<PipelineClientHandler>(
-      "/ws_pipeline", [](WebSocketConnection conn) {
-        return std::make_unique<PipelineClientHandler>(std::move(conn));
-      });
+  PipelineClientHandler* handler1 = nullptr;
+  auto inner_factory1 = [&handler1](auto responder) {
+    auto h = std::make_unique<PipelineClientHandler>(std::move(responder));
+    handler1 = h.get();
+    return h;
+  };
+  auto client_factory1 = make_websocket_client_pipeline(inner_factory1);
+
+  PipelineClientHandler* handler2 = nullptr;
+  auto inner_factory2 = [&handler2](auto responder) {
+    auto h = std::make_unique<PipelineClientHandler>(std::move(responder));
+    handler2 = h.get();
+    return h;
+  };
+  auto client_factory2 = make_websocket_client_pipeline(inner_factory2);
+
+  using ClientWrapper1 = WebSocketPipelineWrapper<decltype(inner_factory1)>;
+  auto* client1 = connect<ClientWrapper1>("/ws_pipeline", client_factory1);
   ASSERT_NE(client1, nullptr);
+  ASSERT_NE(handler1, nullptr);
 
-  auto* client2 = connect<PipelineClientHandler>(
-      "/ws_pipeline", [](WebSocketConnection conn) {
-        return std::make_unique<PipelineClientHandler>(std::move(conn));
-      });
+  using ClientWrapper2 = WebSocketPipelineWrapper<decltype(inner_factory2)>;
+  auto* client2 = connect<ClientWrapper2>("/ws_pipeline", client_factory2);
   ASSERT_NE(client2, nullptr);
+  ASSERT_NE(handler2, nullptr);
 
   // Pre-create futures for all messages
-  auto f1_1 = client1->expect_message();
-  auto f2_1 = client2->expect_message();
-  auto f1_2 = client1->expect_message();
-  auto f2_2 = client2->expect_message();
+  auto f1_1 = handler1->expect_message();
+  auto f2_1 = handler2->expect_message();
+  auto f1_2 = handler1->expect_message();
+  auto f2_2 = handler2->expect_message();
 
   // Send all messages
-  client1->send("hello");
-  client2->send("world");
-  client1->send("foo");
-  client2->send("bar");
+  handler1->send("hello");
+  handler2->send("world");
+  handler1->send("foo");
+  handler2->send("bar");
 
   // Verify all responses
   ASSERT_EQ(f1_1.wait_for(std::chrono::seconds(5)), std::future_status::ready);

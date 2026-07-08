@@ -18,13 +18,16 @@ struct unwrap_unique_ptr {};
 
 }  // namespace impl
 
-template <typename PipelineType>
+template <typename Factory>
 class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
+  using PipelineType = typename std::invoke_result_t<
+      Factory, std::function<void(std::vector<uint8_t>)>>::element_type;
+
  public:
-  WebSocketPipelineWrapper(WebSocketConnection conn,
-                           std::unique_ptr<PipelineType> pipeline)
+  WebSocketPipelineWrapper(WebSocketConnection conn, Factory factory)
       : WebSocketConnectionHandler(std::move(conn)),
-        pipeline_(std::move(pipeline)) {}
+        pipeline_(factory(
+            [this](std::vector<uint8_t> data) { send(std::move(data)); })) {}
 
   void on_data(std::vector<uint8_t> data) override {
     pipeline_->on_data(std::move(data));
@@ -35,17 +38,18 @@ class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
 };
 
 template <typename Factory>
-auto make_per_connection_websocket_pipeline(Factory factory) {
-  using PipelineType = typename std::invoke_result_t<
-      Factory, std::function<void(std::vector<uint8_t>)>>::element_type;
+auto make_per_connection_websocket_server_pipeline(Factory factory) {
+  return std::make_unique<WebSocketController>([factory](
+                                                   WebSocketConnection conn) {
+    return std::make_unique<WebSocketPipelineWrapper<Factory>>(conn, factory);
+  });
+}
 
-  return std::make_unique<WebSocketController>(
-      [factory = std::move(factory)](WebSocketConnection conn) {
-        return std::make_unique<WebSocketPipelineWrapper<PipelineType>>(
-            conn, factory([conn](std::vector<uint8_t> data) {
-              conn.send(std::move(data));
-            }));
-      });
+template <typename Factory>
+auto make_websocket_client_pipeline(Factory factory) {
+  return [factory](WebSocketConnection conn) {
+    return std::make_unique<WebSocketPipelineWrapper<Factory>>(conn, factory);
+  };
 }
 
 }  // namespace synapse
