@@ -59,6 +59,30 @@ cmake --build .
 A simple HTTP server & client demonstrating request handling can be found in:
 [`examples/http_basic_example.cc`](examples/http_basic_example.cc)
 
+### WebSocket Pipelines
+
+A complete example demonstrating WebSocket client and server middleware pipelines can be found in:
+[`examples/websocket_pipeline_example.cc`](examples/websocket_pipeline_example.cc)
+
+#### Server WebSocket Pipeline Registration:
+Use `make_per_connection_websocket_server_pipeline` to bind a factory creating stateful per-connection pipeline handlers:
+```cpp
+server->register_handler(
+    "/ws_endpoint",
+    make_per_connection_websocket_server_pipeline([](auto responder) {
+      return std::make_unique<ServerPipeline>(std::move(responder));
+    }));
+```
+
+#### Client WebSocket Pipeline Connection:
+Use `make_websocket_client_pipeline` to establish client-side pipeline connections:
+```cpp
+auto client_factory = make_websocket_client_pipeline([](auto responder) {
+  return std::make_unique<ClientPipeline>(std::move(responder));
+});
+open_websocket(&scheduler, "ws://127.0.0.1:40789/ws_endpoint", std::move(client_factory));
+```
+
 _Note: For more detailed working examples and advanced usage, please refer to the `tests/` directory._
 
 ## Dependencies
