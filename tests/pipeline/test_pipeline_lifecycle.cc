@@ -252,5 +252,59 @@ TEST_F(PipelineLifecycleTest, MultipleStartHooksCalledInOrder) {
   EXPECT_EQ(second.start_order, 2);
 }
 
+struct StopAwareStep {
+  template <typename Pipeline>
+  void on_pipeline_stop(Pipeline* pipeline, uint64_t token) {
+    pipeline->global_ctx()->auth_token = "stopped";
+  }
+
+  template <typename Pipeline, typename Next, typename Respond>
+  void preprocess_request(Pipeline*, uint64_t, std::vector<uint8_t> data,
+                          Next next, Respond) {
+    next(std::move(data));
+  }
+
+  template <typename Pipeline, typename Next>
+  void postprocess_response(Pipeline*, uint64_t, std::vector<uint8_t> data,
+                            Next next) {
+    next(std::move(data));
+  }
+};
+
+class StopPipeline
+    : public PipelineHandler<StopPipeline, LifecycleContext,
+                             std::vector<uint8_t>, StopAwareStep> {
+ public:
+  StopPipeline(LifecycleContext* ctx,
+               std::function<void(std::vector<uint8_t>)> out)
+      : PipelineHandler(ctx, std::move(out)) {}
+
+  template <typename Respond>
+  void handle(uint64_t token, std::vector<uint8_t> data, Respond respond) {
+    respond(std::move(data));
+  }
+};
+
+TEST_F(PipelineLifecycleTest, DestructorCallsOnPipelineStop) {
+  LifecycleContext ctx;
+  ctx.auth_token = "running";
+
+  {
+    StopPipeline pipeline(&ctx, [](std::vector<uint8_t>) {});
+    // When pipeline goes out of scope, destructor should call stop()
+  }
+
+  EXPECT_EQ(ctx.auth_token, "stopped");
+}
+
+TEST_F(PipelineLifecycleTest, ExplicitStopCallsOnPipelineStop) {
+  LifecycleContext ctx;
+  ctx.auth_token = "running";
+
+  StopPipeline pipeline(&ctx, [](std::vector<uint8_t>) {});
+  pipeline.stop();
+  EXPECT_EQ(ctx.auth_token, "stopped");
+}
+
 }  // namespace
 }  // namespace synapse

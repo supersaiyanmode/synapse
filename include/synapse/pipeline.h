@@ -147,19 +147,32 @@ void backward_impl(Pipeline* pipeline, Tuple& steps, uint64_t token,
   }
 }
 
-template <typename Step, typename = void>
+template <typename Step, typename Pipeline, typename = void>
 struct has_on_pipeline_start : std::false_type {};
 
-template <typename Step>
+template <typename Step, typename Pipeline>
 struct has_on_pipeline_start<
-    Step, std::void_t<decltype(std::declval<Step&>().on_pipeline_start(
-              std::declval<int*>(), std::declval<uint64_t>(),
+    Step, Pipeline, std::void_t<decltype(std::declval<Step&>().on_pipeline_start(
+              std::declval<Pipeline*>(), std::declval<uint64_t>(),
               std::declval<std::function<void(int)>>()))>>
     : std::true_type {};
 
-template <typename Step>
+template <typename Step, typename Pipeline>
 inline constexpr bool has_on_pipeline_start_v =
-    has_on_pipeline_start<Step>::value;
+    has_on_pipeline_start<Step, Pipeline>::value;
+
+template <typename Step, typename Pipeline, typename = void>
+struct has_on_pipeline_stop : std::false_type {};
+
+template <typename Step, typename Pipeline>
+struct has_on_pipeline_stop<
+    Step, Pipeline, std::void_t<decltype(std::declval<Step&>().on_pipeline_stop(
+              std::declval<Pipeline*>(), std::declval<uint64_t>()))>>
+    : std::true_type {};
+
+template <typename Step, typename Pipeline>
+inline constexpr bool has_on_pipeline_stop_v =
+    has_on_pipeline_stop<Step, Pipeline>::value;
 
 }  // namespace impl
 
@@ -177,7 +190,9 @@ class PipelineHandler {
                            std::function<void(OutputType)> final_out)
       : global_ctx_(global_ctx), steps_(), final_out_(std::move(final_out)) {}
 
-  ~PipelineHandler() = default;
+  ~PipelineHandler() {
+    stop();
+  }
 
   // Generic on_data
   template <typename Input>
@@ -210,6 +225,8 @@ class PipelineHandler {
   GlobalCtx* global_ctx() const { return global_ctx_; }
 
   void start() { start_steps<0>(); }
+
+  void stop() { stop_steps<0>(); }
 
   template <typename Step>
   auto& get_session_state() {
@@ -267,7 +284,7 @@ class PipelineHandler {
   void start_steps() {
     if constexpr (I < sizeof...(Steps)) {
       using Step = std::tuple_element_t<I, FullStepsTuple>;
-      if constexpr (impl::has_on_pipeline_start_v<Step>) {
+      if constexpr (impl::has_on_pipeline_start_v<Step, Derived>) {
         auto final_respond = [this](auto&& response_data) {
           if (final_out_) {
             final_out_(
@@ -289,6 +306,18 @@ class PipelineHandler {
             static_cast<Derived*>(this), /*token=*/0, std::move(respond));
       }
       start_steps<I + 1>();
+    }
+  }
+
+  template <size_t I>
+  void stop_steps() {
+    if constexpr (I < sizeof...(Steps)) {
+      using Step = std::tuple_element_t<I, FullStepsTuple>;
+      if constexpr (impl::has_on_pipeline_stop_v<Step, Derived>) {
+        std::get<I>(steps_).on_pipeline_stop(
+            static_cast<Derived*>(this), /*token=*/0);
+      }
+      stop_steps<I + 1>();
     }
   }
 

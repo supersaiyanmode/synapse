@@ -42,6 +42,12 @@ struct ClientAuthMiddleware {
     respond(std::vector<uint8_t>(handshake_msg.begin(), handshake_msg.end()));
   }
 
+  // Hook called when pipeline is stopped/destroyed
+  template <typename Pipeline>
+  void on_pipeline_stop(Pipeline* pipeline, uint64_t token) {
+    std::cout << "[ClientAuth] Pipeline stopping (via on_pipeline_stop hook)\n";
+  }
+
   // Inbound data check
   template <typename Pipeline, typename Next, typename Respond>
   void preprocess_request(Pipeline* pipeline, uint64_t token,
@@ -106,6 +112,12 @@ struct ServerAuthMiddleware {
   void postprocess_response(Pipeline* pipeline, uint64_t token,
                             std::vector<uint8_t> res, Next next) {
     next(std::move(res));
+  }
+
+  // Hook called when pipeline is stopped/destroyed
+  template <typename Pipeline>
+  void on_pipeline_stop(Pipeline* pipeline, uint64_t token) {
+    std::cout << "[ServerAuth] Pipeline stopping (via on_pipeline_stop hook)\n";
   }
 };
 
