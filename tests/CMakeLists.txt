@@ -19,6 +19,7 @@ add_executable(synapse_tests
     http/test_http_pipeline.cc
     websocket/test_websocket_basic.cc
     websocket/test_websocket_pipeline.cc
+    websocket/test_websocket_close.cc
     udp/test_udp_basic.cc
 )
 

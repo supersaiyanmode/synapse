@@ -58,7 +58,7 @@ class HTTPClientImpl : public std::enable_shared_from_this<HTTPClientImpl> {
   bool ready_ = false;
 };
 
-class WebSocketClientImpl : public impl::WebSocketClient {
+class WebSocketClientImpl : public WebSocketClient {
  public:
   explicit WebSocketClientImpl(lws* wsi) : wsi_(wsi) {}
 
@@ -77,9 +77,22 @@ class WebSocketClientImpl : public impl::WebSocketClient {
     lws_cancel_service(lws_get_context(wsi_));
   }
 
-  void write_backlog() {
+  void close() override {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!wsi_) return;
+      should_close_ = true;
+      lws_callback_on_writable(wsi_);
+    }
+    lws_cancel_service(lws_get_context(wsi_));
+  }
+
+  bool write_backlog() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (backlog_.empty() || !wsi_) return;
+    if (should_close_) {
+      return false;
+    }
+    if (backlog_.empty() || !wsi_) return true;
 
     auto message = std::move(backlog_.front());
     backlog_.pop();
@@ -92,11 +105,13 @@ class WebSocketClientImpl : public impl::WebSocketClient {
     if (!backlog_.empty() && wsi_) {
       lws_callback_on_writable(wsi_);
     }
+    return true;
   }
 
  private:
   lws* wsi_;
   std::mutex mutex_;
+  bool should_close_ = false;
   std::queue<std::vector<uint8_t>> backlog_;
 };
 
@@ -357,7 +372,9 @@ class LWSHTTPServer {
       case LWS_CALLBACK_SERVER_WRITEABLE: {
         auto it = self->ws_connections_.find(wsi);
         if (it != self->ws_connections_.end()) {
-          it->second.client->write_backlog();
+          if (!it->second.client->write_backlog()) {
+            return -1;
+          }
         }
         return 0;
       }

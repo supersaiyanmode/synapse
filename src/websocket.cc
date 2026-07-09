@@ -71,6 +71,18 @@ class LWSWebSocketClient
     }
   }
 
+  void close() override {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!wsi_) return;
+      should_close_ = true;
+      lws_callback_on_writable(wsi_);
+    }
+    if (context_) {
+      lws_cancel_service(context_);
+    }
+  }
+
   void service() {
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -105,6 +117,14 @@ class LWSWebSocketClient
     if (!self) return lws_callback_http_dummy(wsi, reason, user, in, len);
 
     switch (reason) {
+      case LWS_CALLBACK_EVENT_WAIT_CANCELLED: {
+        std::lock_guard<std::mutex> lock(self->mutex_);
+        if (self->wsi_) {
+          lws_callback_on_writable(self->wsi_);
+        }
+        return 0;
+      }
+
       case LWS_CALLBACK_CLIENT_ESTABLISHED:
         self->handler_ =
             self->factory_(WebSocketConnection(self->shared_from_this()));
@@ -119,6 +139,12 @@ class LWSWebSocketClient
       }
 
       case LWS_CALLBACK_CLIENT_WRITEABLE: {
+        {
+          std::lock_guard<std::mutex> lock(self->mutex_);
+          if (self->should_close_) {
+            return -1;
+          }
+        }
         std::lock_guard<std::mutex> lock(self->mutex_);
         if (self->backlog_.empty() || !self->wsi_) return 0;
 
@@ -160,17 +186,20 @@ class LWSWebSocketClient
   lws* wsi_ = nullptr;
   lws_protocols protocols_[2];
   bool active_ = false;
+  bool should_close_ = false;
   std::mutex mutex_;
   std::queue<std::vector<uint8_t>> backlog_;
 };
 
 }  // namespace impl
 
-void open_websocket(Scheduler* scheduler, const std::string& url,
-                    WebSocketConnectionFactory factory) {
+std::shared_ptr<WebSocketClient> open_websocket(
+    Scheduler* scheduler, const std::string& url,
+    WebSocketConnectionFactory factory) {
   auto client = std::make_shared<impl::LWSWebSocketClient>(scheduler, url,
                                                            std::move(factory));
   client->service();
+  return client;
 }
 
 }  // namespace synapse

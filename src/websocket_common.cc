@@ -3,7 +3,7 @@
 namespace synapse {
 
 WebSocketConnection::WebSocketConnection(
-    std::weak_ptr<impl::WebSocketClient> impl)
+    std::weak_ptr<WebSocketClient> impl)
     : impl_(std::move(impl)) {}
 
 void WebSocketConnection::send(std::vector<uint8_t> data) const {

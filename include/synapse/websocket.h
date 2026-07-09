@@ -12,18 +12,17 @@
 
 namespace synapse {
 
-namespace impl {
 class WebSocketClient {
  public:
   virtual ~WebSocketClient() = default;
   virtual void send(std::vector<uint8_t> data) = 0;
+  virtual void close() = 0;
 };
-}  // namespace impl
 
 class WebSocketConnection {
  public:
   WebSocketConnection() = default;
-  explicit WebSocketConnection(std::weak_ptr<impl::WebSocketClient> impl);
+  explicit WebSocketConnection(std::weak_ptr<WebSocketClient> impl);
 
   void send(std::vector<uint8_t> data) const;
 
@@ -34,7 +33,7 @@ class WebSocketConnection {
   }
 
  private:
-  std::weak_ptr<impl::WebSocketClient> impl_;
+  std::weak_ptr<WebSocketClient> impl_;
 };
 
 struct RawWebSocketController {
@@ -84,8 +83,9 @@ struct WebSocketController : public RawWebSocketController {
       handlers_;
 };
 
-void open_websocket(Scheduler* scheduler, const std::string& url,
-                    WebSocketConnectionFactory factory);
+std::shared_ptr<WebSocketClient> open_websocket(
+    Scheduler* scheduler, const std::string& url,
+    WebSocketConnectionFactory factory);
 
 }  // namespace synapse
 
