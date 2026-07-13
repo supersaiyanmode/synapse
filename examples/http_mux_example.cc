@@ -23,10 +23,9 @@ enum class RouteID { GET_HELLO, GET_STATUS };
 // Handlers
 class HelloPipeline : public synapse::PipelineHandler<HelloPipeline, HTTPContext, synapse::HTTPResponse> {
  public:
-  HelloPipeline(HTTPContext* ctx, std::function<void(uint64_t, synapse::HTTPResponse)> out)
-      : synapse::PipelineHandler<HelloPipeline, HTTPContext, synapse::HTTPResponse>(ctx, std::move(out)) {}
+  HelloPipeline(HTTPContext* ctx, FinalOut out)
+      : PipelineHandler(ctx, std::move(out)) {}
 
-  template <typename Respond>
   void handle(uint64_t, synapse::HTTPRequest req, Respond respond) {
     synapse::HTTPResponse response;
     response.status_code = 200;
@@ -38,10 +37,9 @@ class HelloPipeline : public synapse::PipelineHandler<HelloPipeline, HTTPContext
 
 class StatusPipeline : public synapse::PipelineHandler<StatusPipeline, HTTPContext, synapse::HTTPResponse> {
  public:
-  StatusPipeline(HTTPContext* ctx, std::function<void(uint64_t, synapse::HTTPResponse)> out)
-      : synapse::PipelineHandler<StatusPipeline, HTTPContext, synapse::HTTPResponse>(ctx, std::move(out)) {}
+  StatusPipeline(HTTPContext* ctx, FinalOut out)
+      : PipelineHandler(ctx, std::move(out)) {}
 
-  template <typename Respond>
   void handle(uint64_t, synapse::HTTPRequest req, Respond respond) {
     synapse::HTTPResponse response;
     response.status_code = 200;
@@ -132,18 +130,9 @@ class HTTPMuxPipeline
               synapse::Route<RouteID::GET_HELLO, HelloPipeline>,
               synapse::Route<RouteID::GET_STATUS, StatusPipeline>>> {
  public:
-  HTTPMuxPipeline(HTTPContext* ctx,
-                  std::function<void(uint64_t, synapse::HTTPResponse)> final_out)
-      : synapse::PipelineHandler<
-            HTTPMuxPipeline, HTTPContext, synapse::HTTPResponse,
-            RequestProfiler,
-            synapse::Router<
-                ExampleExtractor, ExampleReattacher, ExampleErrorGenerator,
-                synapse::Route<RouteID::GET_HELLO, HelloPipeline>,
-                synapse::Route<RouteID::GET_STATUS, StatusPipeline>>>(
-            ctx, std::move(final_out)) {}
+  HTTPMuxPipeline(HTTPContext* ctx, FinalOut final_out)
+      : PipelineHandler(ctx, std::move(final_out)) {}
 
-  template <typename Respond>
   void handle(uint64_t token, synapse::HTTPResponse res, Respond respond) {
     int count = this->get_session_state<RequestProfiler>().total_requests;
     res.headers["X-Request-Index"] = std::to_string(count);

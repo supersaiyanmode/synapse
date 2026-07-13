@@ -49,11 +49,9 @@ class ServerWebSocketPipeline
     : public PipelineHandler<ServerWebSocketPipeline, ServerPipelineContext,
                              std::vector<uint8_t>, LogMiddleware> {
  public:
-  template <typename Responder>
-  ServerWebSocketPipeline(ServerPipelineContext* ctx, Responder responder)
+  ServerWebSocketPipeline(ServerPipelineContext* ctx, FinalOut responder)
       : PipelineHandler(ctx, std::move(responder)) {}
 
-  template <typename Respond>
   void handle(uint64_t token, std::vector<uint8_t> data, Respond respond) {
     respond(std::move(data));
   }
@@ -69,11 +67,9 @@ class ClientWebSocketPipeline
     : public PipelineHandler<ClientWebSocketPipeline, ClientPipelineContext,
                              std::vector<uint8_t>, LogMiddleware> {
  public:
-  template <typename Responder>
-  ClientWebSocketPipeline(ClientPipelineContext* ctx, Responder responder)
+  ClientWebSocketPipeline(ClientPipelineContext* ctx, FinalOut responder)
       : PipelineHandler(ctx, std::move(responder)) {}
 
-  template <typename Respond>
   void handle(uint64_t token, std::vector<uint8_t> data, Respond respond) {
     std::string msg(data.begin(), data.end());
     std::cout << "[Client] Received: " << msg << std::endl;

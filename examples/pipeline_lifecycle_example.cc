@@ -127,11 +127,9 @@ struct ServerPipelineContext {};
 class ServerPipeline : public PipelineHandler<ServerPipeline, ServerPipelineContext,
                                               std::vector<uint8_t>, ServerAuthMiddleware> {
  public:
-  template <typename Responder>
-  ServerPipeline(ServerPipelineContext* ctx, Responder responder)
+  ServerPipeline(ServerPipelineContext* ctx, FinalOut responder)
       : PipelineHandler(ctx, std::move(responder)) {}
 
-  template <typename Respond>
   void handle(uint64_t token, std::vector<uint8_t> data, Respond respond) {
     // Echo back application messages
     respond(std::move(data));
@@ -144,11 +142,9 @@ struct ClientPipelineContext {
 class ClientPipeline : public PipelineHandler<ClientPipeline, ClientPipelineContext,
                                               std::vector<uint8_t>, ClientAuthMiddleware> {
  public:
-  template <typename Responder>
-  ClientPipeline(ClientPipelineContext* ctx, Responder responder)
+  ClientPipeline(ClientPipelineContext* ctx, FinalOut responder)
       : PipelineHandler(ctx, std::move(responder)) {}
 
-  template <typename Respond>
   void handle(uint64_t token, std::vector<uint8_t> data, Respond respond) {
     std::string msg(data.begin(), data.end());
     std::cout << "[Client] App Handled Data: " << msg << "\n";

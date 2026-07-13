@@ -186,9 +186,10 @@ class PipelineHandler {
       typename impl::GetPipelineSessionContext<FullStepsTuple>::type;
   using MessageContextTuple =
       typename impl::GetPipelineMessageContext<FullStepsTuple>::type;
+  using FinalOut = std::function<void(uint64_t, OutputType)>;
+  using Respond = std::function<void(OutputType)>;
 
-  explicit PipelineHandler(GlobalCtx* global_ctx,
-                           std::function<void(uint64_t, OutputType)> final_out)
+  explicit PipelineHandler(GlobalCtx* global_ctx, FinalOut final_out)
       : global_ctx_(global_ctx), steps_(), final_out_(std::move(final_out)) {}
 
   ~PipelineHandler() {
@@ -350,7 +351,7 @@ class PipelineHandler {
  protected:
   GlobalCtx* global_ctx_;
   FullStepsTuple steps_;
-  std::function<void(uint64_t, OutputType)> final_out_;
+  FinalOut final_out_;
   SessionContextTuple session_contexts_;
 };
 

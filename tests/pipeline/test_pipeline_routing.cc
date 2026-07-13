@@ -29,10 +29,9 @@ struct ConnectionContext {
 
 class PipelineA : public PipelineHandler<PipelineA, ConnectionContext, std::string> {
  public:
-  PipelineA(ConnectionContext* ctx, std::function<void(uint64_t, std::string)> out)
+  PipelineA(ConnectionContext* ctx, FinalOut out)
       : PipelineHandler(ctx, std::move(out)) {}
 
-  template <typename Respond>
   void handle(uint64_t, std::string data, Respond respond) {
     respond(data + " -> Route A");
   }
@@ -40,10 +39,9 @@ class PipelineA : public PipelineHandler<PipelineA, ConnectionContext, std::stri
 
 class PipelineB : public PipelineHandler<PipelineB, ConnectionContext, std::string> {
  public:
-  PipelineB(ConnectionContext* ctx, std::function<void(uint64_t, std::string)> out)
+  PipelineB(ConnectionContext* ctx, FinalOut out)
       : PipelineHandler(ctx, std::move(out)) {}
 
-  template <typename Respond>
   void handle(uint64_t, std::string data, Respond respond) {
     respond(data + " -> Route B");
   }
@@ -103,6 +101,7 @@ TEST_F(MuxTest, MuxRouteA) {
   std::vector<uint8_t> response;
   MuxPipelineHandler handler(
       [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
+  handler.start();
 
   std::vector<uint8_t> input = {1, 'h', 'e', 'l', 'l', 'o'};
   handler.on_data_impl(0, std::move(input));
@@ -117,6 +116,7 @@ TEST_F(MuxTest, MuxRouteB) {
   std::vector<uint8_t> response;
   MuxPipelineHandler handler(
       [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
+  handler.start();
 
   std::vector<uint8_t> input = {2, 'w', 'o', 'r', 'l', 'd'};
   handler.on_data_impl(0, std::move(input));
@@ -131,6 +131,7 @@ TEST_F(MuxTest, MuxInvalidRoute) {
   std::vector<uint8_t> response;
   MuxPipelineHandler handler(
       [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
+  handler.start();
 
   std::vector<uint8_t> input = {99, 't', 'e', 's', 't'};
   handler.on_data_impl(0, std::move(input));

@@ -122,6 +122,7 @@ TEST_F(HTTPMuxTest, MuxGetUserRoute) {
   HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
     final_response = std::move(res);
   });
+  handler.start();
   HTTPRequest req;
   req.method = HTTPMethod::Get;
   req.request_uri = "/user";
@@ -139,6 +140,7 @@ TEST_F(HTTPMuxTest, MuxPostDataRoute) {
   HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
     final_response = std::move(res);
   });
+  handler.start();
   HTTPRequest req;
   req.method = HTTPMethod::Post;
   req.request_uri = "/data";
@@ -156,6 +158,7 @@ TEST_F(HTTPMuxTest, MuxNotFoundRoute) {
   HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
     final_response = std::move(res);
   });
+  handler.start();
   HTTPRequest req;
   req.method = HTTPMethod::Get;
   req.request_uri = "/unknown";
