@@ -13,7 +13,7 @@
 #include <gtest/gtest.h>
 #define private public
 #include <synapse/pipeline.h>
-#include <synapse/mux.h>
+#include <synapse/middlewares/router.h>
 #undef private
 
 #include <string>

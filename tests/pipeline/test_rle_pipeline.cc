@@ -9,7 +9,7 @@
  */
 
 #include <gtest/gtest.h>
-#include <synapse/components/rle.h>
+#include <synapse/middlewares/rle.h>
 #include <synapse/pipeline.h>
 
 #include <string>

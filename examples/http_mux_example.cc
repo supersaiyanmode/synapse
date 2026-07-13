@@ -1,6 +1,6 @@
 #include <synapse/http_client.h>
 #include <synapse/http_server.h>
-#include <synapse/mux.h>
+#include <synapse/middlewares/router.h>
 #include <synapse/pipeline.h>
 #include <synapse/threaded_scheduler.h>
 

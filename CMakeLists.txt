@@ -66,7 +66,7 @@ target_link_libraries(synapse_udp
 )
 
 add_library(synapse_rle
-    src/components/rle.cc
+    src/middlewares/rle.cc
 )
 target_link_libraries(synapse_rle
     PUBLIC

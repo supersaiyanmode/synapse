@@ -1,4 +1,4 @@
-#include <synapse/components/rle.h>
+#include <synapse/middlewares/rle.h>
 
 #include <algorithm>
 #include <cstdint>
