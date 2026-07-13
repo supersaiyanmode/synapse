@@ -30,9 +30,13 @@ struct HTTPContext {
 
 enum class HTTPRouteKey { GET_USER = 1, POST_DATA = 2 };
 
-struct GetUserHandler {
+class GetUserPipeline : public PipelineHandler<GetUserPipeline, HTTPContext, HTTPResponse> {
+ public:
+  GetUserPipeline(HTTPContext* ctx, std::function<void(uint64_t, HTTPResponse)> out)
+      : PipelineHandler(ctx, std::move(out)) {}
+
   template <typename Respond>
-  void handle(HTTPContext*, HTTPRequest req, Respond respond) {
+  void handle(uint64_t, HTTPRequest req, Respond respond) {
     HTTPResponse res;
     res.status_code = 200;
     res.body = std::string("User: Alice");
@@ -40,9 +44,13 @@ struct GetUserHandler {
   }
 };
 
-struct PostDataHandler {
+class PostDataPipeline : public PipelineHandler<PostDataPipeline, HTTPContext, HTTPResponse> {
+ public:
+  PostDataPipeline(HTTPContext* ctx, std::function<void(uint64_t, HTTPResponse)> out)
+      : PipelineHandler(ctx, std::move(out)) {}
+
   template <typename Respond>
-  void handle(HTTPContext*, HTTPRequest req, Respond respond) {
+  void handle(uint64_t, HTTPRequest req, Respond respond) {
     HTTPResponse res;
     res.status_code = 201;
     res.body = std::string("Data Created");
@@ -85,16 +93,16 @@ class HTTPMuxPipelineHandler
     : public PipelineHandler<
           HTTPMuxPipelineHandler, HTTPContext, HTTPResponse,
           Router<HTTPExtractor, HTTPReattacher, HTTPErrorGenerator,
-                 Route<HTTPRouteKey::GET_USER, GetUserHandler>,
-                 Route<HTTPRouteKey::POST_DATA, PostDataHandler>>> {
+                 Route<HTTPRouteKey::GET_USER, GetUserPipeline>,
+                 Route<HTTPRouteKey::POST_DATA, PostDataPipeline>>> {
  public:
   HTTPMuxPipelineHandler(HTTPContext* ctx,
                          std::function<void(uint64_t, HTTPResponse)> final_out = {})
       : PipelineHandler<
             HTTPMuxPipelineHandler, HTTPContext, HTTPResponse,
             Router<HTTPExtractor, HTTPReattacher, HTTPErrorGenerator,
-                   Route<HTTPRouteKey::GET_USER, GetUserHandler>,
-                   Route<HTTPRouteKey::POST_DATA, PostDataHandler>>>(
+                   Route<HTTPRouteKey::GET_USER, GetUserPipeline>,
+                   Route<HTTPRouteKey::POST_DATA, PostDataPipeline>>>(
             ctx, std::move(final_out)) {}
 
   template <typename Respond>

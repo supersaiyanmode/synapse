@@ -27,16 +27,24 @@ struct ConnectionContext {
   int request_counter = 0;
 };
 
-struct HandlerA {
+class PipelineA : public PipelineHandler<PipelineA, ConnectionContext, std::string> {
+ public:
+  PipelineA(ConnectionContext* ctx, std::function<void(uint64_t, std::string)> out)
+      : PipelineHandler(ctx, std::move(out)) {}
+
   template <typename Respond>
-  void handle(ConnectionContext*, std::string data, Respond respond) {
+  void handle(uint64_t, std::string data, Respond respond) {
     respond(data + " -> Route A");
   }
 };
 
-struct HandlerB {
+class PipelineB : public PipelineHandler<PipelineB, ConnectionContext, std::string> {
+ public:
+  PipelineB(ConnectionContext* ctx, std::function<void(uint64_t, std::string)> out)
+      : PipelineHandler(ctx, std::move(out)) {}
+
   template <typename Respond>
-  void handle(ConnectionContext*, std::string data, Respond respond) {
+  void handle(uint64_t, std::string data, Respond respond) {
     respond(data + " -> Route B");
   }
 };
@@ -70,14 +78,14 @@ class MuxPipelineHandler
     : public PipelineHandler<
           MuxPipelineHandler, ConnectionContext, std::vector<uint8_t>,
           Router<ByteExtractor, ByteReattacher, MuxErrorGenerator,
-                 Route<1, HandlerA>, Route<2, HandlerB>>> {
+                 Route<1, PipelineA>, Route<2, PipelineB>>> {
  public:
   using ContextType = ConnectionContext;
   MuxPipelineHandler(std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler<MuxPipelineHandler, ConnectionContext,
                         std::vector<uint8_t>,
                         Router<ByteExtractor, ByteReattacher, MuxErrorGenerator,
-                               Route<1, HandlerA>, Route<2, HandlerB>>>(
+                               Route<1, PipelineA>, Route<2, PipelineB>>>(
             &owned_ctx_, std::move(out)) {}
 
   template <typename Respond>

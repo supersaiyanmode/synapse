@@ -21,9 +21,13 @@ struct HTTPContext {
 enum class RouteID { GET_HELLO, GET_STATUS };
 
 // Handlers
-struct HelloRouteHandler {
+class HelloPipeline : public synapse::PipelineHandler<HelloPipeline, HTTPContext, synapse::HTTPResponse> {
+ public:
+  HelloPipeline(HTTPContext* ctx, std::function<void(uint64_t, synapse::HTTPResponse)> out)
+      : synapse::PipelineHandler<HelloPipeline, HTTPContext, synapse::HTTPResponse>(ctx, std::move(out)) {}
+
   template <typename Respond>
-  void handle(HTTPContext*, synapse::HTTPRequest req, Respond respond) {
+  void handle(uint64_t, synapse::HTTPRequest req, Respond respond) {
     synapse::HTTPResponse response;
     response.status_code = 200;
     response.headers["Content-Type"] = "text/plain";
@@ -32,9 +36,13 @@ struct HelloRouteHandler {
   }
 };
 
-struct StatusRouteHandler {
+class StatusPipeline : public synapse::PipelineHandler<StatusPipeline, HTTPContext, synapse::HTTPResponse> {
+ public:
+  StatusPipeline(HTTPContext* ctx, std::function<void(uint64_t, synapse::HTTPResponse)> out)
+      : synapse::PipelineHandler<StatusPipeline, HTTPContext, synapse::HTTPResponse>(ctx, std::move(out)) {}
+
   template <typename Respond>
-  void handle(HTTPContext*, synapse::HTTPRequest req, Respond respond) {
+  void handle(uint64_t, synapse::HTTPRequest req, Respond respond) {
     synapse::HTTPResponse response;
     response.status_code = 200;
     response.headers["Content-Type"] = "application/json";
@@ -121,8 +129,8 @@ class HTTPMuxPipeline
           HTTPMuxPipeline, HTTPContext, synapse::HTTPResponse, RequestProfiler,
           synapse::Router<
               ExampleExtractor, ExampleReattacher, ExampleErrorGenerator,
-              synapse::Route<RouteID::GET_HELLO, HelloRouteHandler>,
-              synapse::Route<RouteID::GET_STATUS, StatusRouteHandler>>> {
+              synapse::Route<RouteID::GET_HELLO, HelloPipeline>,
+              synapse::Route<RouteID::GET_STATUS, StatusPipeline>>> {
  public:
   HTTPMuxPipeline(HTTPContext* ctx,
                   std::function<void(uint64_t, synapse::HTTPResponse)> final_out)
@@ -131,8 +139,8 @@ class HTTPMuxPipeline
             RequestProfiler,
             synapse::Router<
                 ExampleExtractor, ExampleReattacher, ExampleErrorGenerator,
-                synapse::Route<RouteID::GET_HELLO, HelloRouteHandler>,
-                synapse::Route<RouteID::GET_STATUS, StatusRouteHandler>>>(
+                synapse::Route<RouteID::GET_HELLO, HelloPipeline>,
+                synapse::Route<RouteID::GET_STATUS, StatusPipeline>>>(
             ctx, std::move(final_out)) {}
 
   template <typename Respond>
