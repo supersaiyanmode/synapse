@@ -98,11 +98,11 @@ class GetLocalCtxHandler
                              RequestTracker> {
  public:
   using ContextType = ConnectionContext;
-  GetLocalCtxHandler(ConnectionContext* ctx,
-                     std::function<void(std::vector<uint8_t>)> out)
+   GetLocalCtxHandler(ConnectionContext* ctx,
+                      std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler<GetLocalCtxHandler, ConnectionContext,
                         std::vector<uint8_t>, StringConverter, RequestTracker>(
-            ctx, std::move(out)) {}
+             ctx, std::move(out)) {}
 
   template <typename Respond>
   void handle(uint64_t token, std::string data, Respond respond) {
@@ -117,10 +117,10 @@ class TestPipelineHandler
                              std::vector<uint8_t>, StringConverter, RequestTracker, Auth> {
  public:
   using ContextType = ConnectionContext;
-  TestPipelineHandler(ConnectionContext* ctx, std::function<void(std::vector<uint8_t>)> out)
+   TestPipelineHandler(ConnectionContext* ctx, std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler<TestPipelineHandler, ConnectionContext,
                         std::vector<uint8_t>, StringConverter, RequestTracker, Auth>(
-            ctx, std::move(out)) {}
+             ctx, std::move(out)) {}
 
   template <typename Respond>
   void handle(uint64_t token, std::string data, Respond respond) {
@@ -133,8 +133,8 @@ class PipelineContextTest : public ::testing::Test {};
 TEST_F(PipelineContextTest, GetLocalContextFromHandler) {
   std::vector<uint8_t> response;
   ConnectionContext conn_ctx;
-  GetLocalCtxHandler handler(
-      &conn_ctx, [&response](std::vector<uint8_t> data) { response = data; });
+   GetLocalCtxHandler handler(
+      &conn_ctx, [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {'t', 'e', 's', 't'};
   handler.on_data_impl(0, std::move(input));
@@ -148,8 +148,8 @@ TEST_F(PipelineContextTest, GetMiddlewareState) {
   std::vector<uint8_t> response;
   ConnectionContext conn_ctx;
   conn_ctx.auth = "secret123";
-  TestPipelineHandler handler(
-      &conn_ctx, [&response](std::vector<uint8_t> data) { response = data; });
+   TestPipelineHandler handler(
+      &conn_ctx, [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
 
   // Verify that auth starts out as not done (by type and by index)
   EXPECT_FALSE(handler.get_session_state<Auth>().auth_done);

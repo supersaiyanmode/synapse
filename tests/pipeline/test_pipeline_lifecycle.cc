@@ -90,7 +90,7 @@ class LifecyclePipeline
                              StartAwareStep> {
  public:
   LifecyclePipeline(LifecycleContext* ctx,
-                    std::function<void(std::vector<uint8_t>)> out)
+                    std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   template <typename Respond>
@@ -106,7 +106,7 @@ TEST_F(PipelineLifecycleTest, StartCallsOnPipelineStart) {
   std::string output;
 
   LifecyclePipeline pipeline(
-      &ctx, [&output](std::vector<uint8_t> data) {
+      &ctx, [&output](uint64_t, std::vector<uint8_t> data) {
         output = std::string(data.begin(), data.end());
       });
 
@@ -121,7 +121,7 @@ TEST_F(PipelineLifecycleTest, StartRespondFlowsThroughBackwardPath) {
   std::string output;
 
   LifecyclePipeline pipeline(
-      &ctx, [&output](std::vector<uint8_t> data) {
+      &ctx, [&output](uint64_t, std::vector<uint8_t> data) {
         output = std::string(data.begin(), data.end());
       });
 
@@ -139,7 +139,7 @@ class NoLifecyclePipeline
                              TaggingStep> {
  public:
   NoLifecyclePipeline(LifecycleContext* ctx,
-                      std::function<void(std::vector<uint8_t>)> out)
+                      std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   template <typename Respond>
@@ -153,7 +153,7 @@ TEST_F(PipelineLifecycleTest, StartIsNoOpWithoutHook) {
   std::string output;
 
   NoLifecyclePipeline pipeline(
-      &ctx, [&output](std::vector<uint8_t> data) {
+      &ctx, [&output](uint64_t, std::vector<uint8_t> data) {
         output = std::string(data.begin(), data.end());
       });
 
@@ -229,7 +229,7 @@ class MultiStartPipeline
                              PassthroughStep, SecondStartStep> {
  public:
   MultiStartPipeline(MultiStartContext* ctx,
-                     std::function<void(std::vector<uint8_t>)> out)
+                     std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   template <typename Respond>
@@ -241,7 +241,7 @@ class MultiStartPipeline
 TEST_F(PipelineLifecycleTest, MultipleStartHooksCalledInOrder) {
   MultiStartContext ctx;
   MultiStartPipeline pipeline(
-      &ctx, [](std::vector<uint8_t>) {});
+      &ctx, [](uint64_t, std::vector<uint8_t>) {});
 
   pipeline.start();
 
@@ -276,7 +276,7 @@ class StopPipeline
                              std::vector<uint8_t>, StopAwareStep> {
  public:
   StopPipeline(LifecycleContext* ctx,
-               std::function<void(std::vector<uint8_t>)> out)
+               std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   template <typename Respond>
@@ -290,7 +290,7 @@ TEST_F(PipelineLifecycleTest, DestructorCallsOnPipelineStop) {
   ctx.auth_token = "running";
 
   {
-    StopPipeline pipeline(&ctx, [](std::vector<uint8_t>) {});
+    StopPipeline pipeline(&ctx, [](uint64_t, std::vector<uint8_t>) {});
     // When pipeline goes out of scope, destructor should call stop()
   }
 
@@ -301,7 +301,7 @@ TEST_F(PipelineLifecycleTest, ExplicitStopCallsOnPipelineStop) {
   LifecycleContext ctx;
   ctx.auth_token = "running";
 
-  StopPipeline pipeline(&ctx, [](std::vector<uint8_t>) {});
+  StopPipeline pipeline(&ctx, [](uint64_t, std::vector<uint8_t>) {});
   pipeline.stop();
   EXPECT_EQ(ctx.auth_token, "stopped");
 }

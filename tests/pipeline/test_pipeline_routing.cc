@@ -73,7 +73,7 @@ class MuxPipelineHandler
                  Route<1, HandlerA>, Route<2, HandlerB>>> {
  public:
   using ContextType = ConnectionContext;
-  MuxPipelineHandler(std::function<void(std::vector<uint8_t>)> out)
+  MuxPipelineHandler(std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler<MuxPipelineHandler, ConnectionContext,
                         std::vector<uint8_t>,
                         Router<ByteExtractor, ByteReattacher, MuxErrorGenerator,
@@ -94,7 +94,7 @@ class MuxTest : public ::testing::Test {};
 TEST_F(MuxTest, MuxRouteA) {
   std::vector<uint8_t> response;
   MuxPipelineHandler handler(
-      [&response](std::vector<uint8_t> data) { response = data; });
+      [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {1, 'h', 'e', 'l', 'l', 'o'};
   handler.on_data_impl(0, std::move(input));
@@ -108,7 +108,7 @@ TEST_F(MuxTest, MuxRouteA) {
 TEST_F(MuxTest, MuxRouteB) {
   std::vector<uint8_t> response;
   MuxPipelineHandler handler(
-      [&response](std::vector<uint8_t> data) { response = data; });
+      [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {2, 'w', 'o', 'r', 'l', 'd'};
   handler.on_data_impl(0, std::move(input));
@@ -122,7 +122,7 @@ TEST_F(MuxTest, MuxRouteB) {
 TEST_F(MuxTest, MuxInvalidRoute) {
   std::vector<uint8_t> response;
   MuxPipelineHandler handler(
-      [&response](std::vector<uint8_t> data) { response = data; });
+      [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
 
   std::vector<uint8_t> input = {99, 't', 'e', 's', 't'};
   handler.on_data_impl(0, std::move(input));

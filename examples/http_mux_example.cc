@@ -125,7 +125,7 @@ class HTTPMuxPipeline
               synapse::Route<RouteID::GET_STATUS, StatusRouteHandler>>> {
  public:
   HTTPMuxPipeline(HTTPContext* ctx,
-                  std::function<void(synapse::HTTPResponse)> final_out)
+                  std::function<void(uint64_t, synapse::HTTPResponse)> final_out)
       : synapse::PipelineHandler<
             HTTPMuxPipeline, HTTPContext, synapse::HTTPResponse,
             RequestProfiler,
@@ -165,11 +165,11 @@ int main() {
         auto future = promise.get_future();
 
         HTTPContext ctx{"ServerCtx"};
-        HTTPMuxPipeline pipeline(&ctx, [&promise](synapse::HTTPResponse res) {
+        HTTPMuxPipeline pipeline(&ctx, [&promise](uint64_t, synapse::HTTPResponse res) {
           promise.set_value(std::move(res));
         });
 
-        pipeline.on_data(request);
+        pipeline.on_data(1, request);
         return future.get();
       });
 

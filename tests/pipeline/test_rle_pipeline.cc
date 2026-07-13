@@ -39,7 +39,7 @@ class RLEIntegrationHandler
                              std::vector<uint8_t>, RLE<4>, StringConverter> {
  public:
   using ContextType = RLEContext;
-  RLEIntegrationHandler(std::function<void(std::vector<uint8_t>)> out)
+  RLEIntegrationHandler(std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler<RLEIntegrationHandler, RLEContext, std::vector<uint8_t>,
                         RLE<4>, StringConverter>(&owned_ctx_, std::move(out)) {}
 
@@ -69,9 +69,9 @@ class RLETest : public ::testing::Test {};
 TEST_F(RLETest, FullFlow) {
   std::vector<std::vector<uint8_t>> msgs;
   RLEIntegrationHandler handler(
-      [&msgs](std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
+      [&msgs](uint64_t, std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
 
-  handler.on_data(make_rle_packet("hello"));
+  handler.on_data(1, make_rle_packet("hello"));
 
   ASSERT_EQ(msgs.size(), 2);
 
@@ -87,13 +87,13 @@ TEST_F(RLETest, FullFlow) {
 TEST_F(RLETest, MultipleMessagesInOnePacket) {
   std::vector<std::vector<uint8_t>> msgs;
   RLEIntegrationHandler handler(
-      [&msgs](std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
+      [&msgs](uint64_t, std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
 
   std::vector<uint8_t> packet = make_rle_packet("msg1");
   auto p2 = make_rle_packet("message2");
   packet.insert(packet.end(), p2.begin(), p2.end());
 
-  handler.on_data(std::move(packet));
+  handler.on_data(1, std::move(packet));
 
   ASSERT_EQ(msgs.size(), 4);
 
@@ -113,19 +113,19 @@ TEST_F(RLETest, MultipleMessagesInOnePacket) {
 TEST_F(RLETest, FragmentedMessages) {
   std::vector<std::vector<uint8_t>> msgs;
   RLEIntegrationHandler handler(
-      [&msgs](std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
+      [&msgs](uint64_t, std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
 
   // Send "hello" in 3 chunks
   std::vector<uint8_t> chunk1 = {0, 0};
-  handler.on_data(std::move(chunk1));
+  handler.on_data(1, std::move(chunk1));
   EXPECT_EQ(msgs.size(), 0);
 
   std::vector<uint8_t> chunk2 = {0, 5, 'h', 'e'};
-  handler.on_data(std::move(chunk2));
+  handler.on_data(2, std::move(chunk2));
   EXPECT_EQ(msgs.size(), 0);
 
   std::vector<uint8_t> chunk3 = {'l', 'l', 'o'};
-  handler.on_data(std::move(chunk3));
+  handler.on_data(3, std::move(chunk3));
 
   ASSERT_EQ(msgs.size(), 2);
 

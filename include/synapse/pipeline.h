@@ -180,6 +180,7 @@ template <typename Derived, typename GlobalCtx, typename OutputType,
           typename... Steps>
 class PipelineHandler {
  public:
+  using OutputTypeType = OutputType;
   using FullStepsTuple = std::tuple<Steps...>;
   using SessionContextTuple =
       typename impl::GetPipelineSessionContext<FullStepsTuple>::type;
@@ -187,35 +188,31 @@ class PipelineHandler {
       typename impl::GetPipelineMessageContext<FullStepsTuple>::type;
 
   explicit PipelineHandler(GlobalCtx* global_ctx,
-                           std::function<void(OutputType)> final_out)
+                           std::function<void(uint64_t, OutputType)> final_out)
       : global_ctx_(global_ctx), steps_(), final_out_(std::move(final_out)) {}
 
   ~PipelineHandler() {
     stop();
   }
 
-  // Generic on_data
   template <typename Input>
-  void on_data(Input data) {
-    static std::atomic<uint64_t> counter{1};
-    uint64_t token = counter.fetch_add(1, std::memory_order_relaxed);
+  void on_data(uint64_t token, Input data) {
     on_data_impl<Input>(token, std::move(data));
   }
 
   template <typename Input>
   void send_data(Input data) {
-    auto final_respond = [this](auto&& response_data) {
+    auto local_ctx = std::make_shared<MessageContextTuple>();
+    uint64_t sender_token = reinterpret_cast<uint64_t>(local_ctx.get());
+
+    auto final_respond = [this, sender_token](auto&& response_data) {
       if (final_out_) {
-        final_out_(std::forward<decltype(response_data)>(response_data));
+        final_out_(sender_token, std::forward<decltype(response_data)>(response_data));
       }
     };
-    auto local_ctx = std::make_shared<MessageContextTuple>();
     auto shared_respond =
         std::make_shared<std::decay_t<decltype(final_respond)>>(
             std::move(final_respond));
-
-    // For backward paths initiated by sender, token is the pointer to local_ctx
-    uint64_t sender_token = reinterpret_cast<uint64_t>(local_ctx.get());
 
     impl::backward_impl<static_cast<int>(sizeof...(Steps)) - 1>(
         static_cast<Derived*>(this), steps_, sender_token,
@@ -287,7 +284,7 @@ class PipelineHandler {
       if constexpr (impl::has_on_pipeline_start_v<Step, Derived>) {
         auto final_respond = [this](auto&& response_data) {
           if (final_out_) {
-            final_out_(
+            final_out_(0,
                 std::forward<decltype(response_data)>(response_data));
           }
         };
@@ -329,9 +326,9 @@ class PipelineHandler {
     uint64_t actual_token =
         token ? token : reinterpret_cast<uint64_t>(local_ctx.get());
 
-    auto final_respond = [this](auto&& response_data) {
+    auto final_respond = [this, actual_token](auto&& response_data) {
       if (final_out_) {
-        final_out_(std::forward<decltype(response_data)>(response_data));
+        final_out_(actual_token, std::forward<decltype(response_data)>(response_data));
       }
     };
 
@@ -353,7 +350,7 @@ class PipelineHandler {
  protected:
   GlobalCtx* global_ctx_;
   FullStepsTuple steps_;
-  std::function<void(OutputType)> final_out_;
+  std::function<void(uint64_t, OutputType)> final_out_;
   SessionContextTuple session_contexts_;
 };
 

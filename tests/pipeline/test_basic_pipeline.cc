@@ -123,7 +123,7 @@ class TestPipelineHandler
                              DataExtractor, RequestTracker, Auth> {
  public:
   using ContextType = ConnectionContext;
-  TestPipelineHandler(std::function<void(std::vector<uint8_t>)> out)
+  TestPipelineHandler(std::function<void(uint64_t, std::vector<uint8_t>)> out)
       : PipelineHandler<TestPipelineHandler, ConnectionContext,
                         std::vector<uint8_t>, StringConverter, DataExtractor,
                         RequestTracker, Auth>(&owned_ctx_, std::move(out)) {
@@ -143,7 +143,7 @@ class PipelineIntegrationTest : public ::testing::Test {};
 
 TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
   std::string response_str;
-  TestPipelineHandler handler([&response_str](std::vector<uint8_t> data) {
+  TestPipelineHandler handler([&response_str](uint64_t, std::vector<uint8_t> data) {
     response_str = std::string(data.begin(), data.end());
   });
 
@@ -154,7 +154,7 @@ TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
 
 TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
   std::string response_str;
-  TestPipelineHandler handler([&response_str](std::vector<uint8_t> data) {
+  TestPipelineHandler handler([&response_str](uint64_t, std::vector<uint8_t> data) {
     response_str = std::string(data.begin(), data.end());
   });
 
@@ -165,7 +165,7 @@ TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
 
 TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
   std::string response_str;
-  TestPipelineHandler handler([&response_str](std::vector<uint8_t> data) {
+  TestPipelineHandler handler([&response_str](uint64_t, std::vector<uint8_t> data) {
     response_str = std::string(data.begin(), data.end());
   });
 
@@ -176,7 +176,7 @@ TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
 
 TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
   std::vector<std::string> responses;
-  TestPipelineHandler handler([&responses](std::vector<uint8_t> data) {
+  TestPipelineHandler handler([&responses](uint64_t, std::vector<uint8_t> data) {
     responses.push_back(std::string(data.begin(), data.end()));
   });
 

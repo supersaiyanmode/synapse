@@ -83,7 +83,7 @@ class TestHTTPPipelineHandler
                              HTTPAuthMiddleware, HTTPTransformMiddleware> {
  public:
   TestHTTPPipelineHandler(HTTPContext* ctx,
-                          std::function<void(HTTPResponse)> final_out = {})
+                          std::function<void(uint64_t, HTTPResponse)> final_out = {})
       : PipelineHandler<TestHTTPPipelineHandler, HTTPContext, HTTPResponse,
                         HTTPAuthMiddleware, HTTPTransformMiddleware>(
             ctx, std::move(final_out)) {}

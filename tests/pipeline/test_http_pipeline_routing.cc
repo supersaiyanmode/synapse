@@ -89,7 +89,7 @@ class HTTPMuxPipelineHandler
                  Route<HTTPRouteKey::POST_DATA, PostDataHandler>>> {
  public:
   HTTPMuxPipelineHandler(HTTPContext* ctx,
-                         std::function<void(HTTPResponse)> final_out = {})
+                         std::function<void(uint64_t, HTTPResponse)> final_out = {})
       : PipelineHandler<
             HTTPMuxPipelineHandler, HTTPContext, HTTPResponse,
             Router<HTTPExtractor, HTTPReattacher, HTTPErrorGenerator,
@@ -111,7 +111,7 @@ class HTTPMuxTest : public ::testing::Test {
 
 TEST_F(HTTPMuxTest, MuxGetUserRoute) {
   HTTPResponse final_response;
-  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
     final_response = std::move(res);
   });
   HTTPRequest req;
@@ -128,7 +128,7 @@ TEST_F(HTTPMuxTest, MuxGetUserRoute) {
 
 TEST_F(HTTPMuxTest, MuxPostDataRoute) {
   HTTPResponse final_response;
-  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
     final_response = std::move(res);
   });
   HTTPRequest req;
@@ -145,7 +145,7 @@ TEST_F(HTTPMuxTest, MuxPostDataRoute) {
 
 TEST_F(HTTPMuxTest, MuxNotFoundRoute) {
   HTTPResponse final_response;
-  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](HTTPResponse res) {
+  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
     final_response = std::move(res);
   });
   HTTPRequest req;

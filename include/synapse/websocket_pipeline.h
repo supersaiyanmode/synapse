@@ -21,18 +21,20 @@ struct unwrap_unique_ptr {};
 template <typename Factory>
 class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
   using PipelineType = typename std::invoke_result_t<
-      Factory, std::function<void(std::vector<uint8_t>)>>::element_type;
+      Factory, std::function<void(uint64_t, std::vector<uint8_t>)>>::element_type;
 
  public:
   WebSocketPipelineWrapper(WebSocketConnection conn, Factory factory)
       : WebSocketConnectionHandler(std::move(conn)),
         pipeline_(factory(
-            [this](std::vector<uint8_t> data) { send(std::move(data)); })) {
+            [this](uint64_t, std::vector<uint8_t> data) { send(std::move(data)); })) {
     pipeline_->start();
   }
 
   void on_data(std::vector<uint8_t> data) override {
-    pipeline_->on_data(std::move(data));
+    static std::atomic<uint64_t> counter{1};
+    uint64_t token = counter.fetch_add(1, std::memory_order_relaxed);
+    pipeline_->on_data(token, std::move(data));
   }
 
  private:
