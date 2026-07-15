@@ -4,12 +4,23 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <mutex>
+#include <random>
 #include <tuple>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace synapse {
+
+inline uint64_t new_token() {
+  thread_local std::random_device rd;
+  thread_local std::mt19937_64 generator(rd());
+  std::uniform_int_distribution<uint64_t> distribution(1, std::numeric_limits<uint64_t>::max());
+  return distribution(generator);
+}
 
 struct RawPipeline {
   virtual ~RawPipeline() = default;
@@ -203,12 +214,20 @@ class PipelineHandler {
 
   template <typename Input>
   void send_data(Input data) {
-    auto local_ctx = std::make_shared<MessageContextTuple>();
-    uint64_t sender_token = reinterpret_cast<uint64_t>(local_ctx.get());
+    uint64_t sender_token = new_token();
+    {
+      std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+      message_contexts_.emplace(sender_token, MessageContextTuple{});
+    }
 
     auto final_respond = [this, sender_token](auto&& response_data) {
-      if (final_out_) {
-        final_out_(sender_token, std::forward<decltype(response_data)>(response_data));
+      auto out = final_out_;
+      {
+        std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+        message_contexts_.erase(sender_token);
+      }
+      if (out) {
+        out(sender_token, std::forward<decltype(response_data)>(response_data));
       }
     };
     auto shared_respond =
@@ -240,17 +259,27 @@ class PipelineHandler {
 
   template <typename Step>
   auto& get_message_state(uint64_t token) {
+    std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+    auto it = message_contexts_.find(token);
+    if (it == message_contexts_.end()) {
+      static MessageContextTuple empty_tuple{};
+      constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
+      return std::get<idx>(empty_tuple);
+    }
     constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
-    auto* msg_ctx_tuple = reinterpret_cast<MessageContextTuple*>(token);
-    return std::get<idx>(*msg_ctx_tuple);
+    return std::get<idx>(it->second);
   }
 
   template <typename Step>
   const auto& get_message_state(uint64_t token) const {
+    std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+    auto it = message_contexts_.find(token);
+    if (it == message_contexts_.end()) {
+      static const MessageContextTuple empty_tuple{};
+      return std::get<impl::IndexOf<Step, Steps...>::value>(empty_tuple);
+    }
     constexpr size_t idx = impl::IndexOf<Step, Steps...>::value;
-    const auto* msg_ctx_tuple =
-        reinterpret_cast<const MessageContextTuple*>(token);
-    return std::get<idx>(*msg_ctx_tuple);
+    return std::get<idx>(it->second);
   }
 
   // Get state by index (for tests and generic access)
@@ -266,15 +295,24 @@ class PipelineHandler {
 
   template <size_t Index>
   auto& get_message_state(uint64_t token) {
-    auto* msg_ctx_tuple = reinterpret_cast<MessageContextTuple*>(token);
-    return std::get<Index>(*msg_ctx_tuple);
+    std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+    auto it = message_contexts_.find(token);
+    if (it == message_contexts_.end()) {
+      static MessageContextTuple empty_tuple{};
+      return std::get<Index>(empty_tuple);
+    }
+    return std::get<Index>(it->second);
   }
 
   template <size_t Index>
   const auto& get_message_state(uint64_t token) const {
-    const auto* msg_ctx_tuple =
-        reinterpret_cast<const MessageContextTuple*>(token);
-    return std::get<Index>(*msg_ctx_tuple);
+    std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+    auto it = message_contexts_.find(token);
+    if (it == message_contexts_.end()) {
+      static const MessageContextTuple empty_tuple{};
+      return std::get<Index>(empty_tuple);
+    }
+    return std::get<Index>(it->second);
   }
 
  private:
@@ -321,15 +359,20 @@ class PipelineHandler {
 
   template <typename Input>
   void on_data_impl(uint64_t token, Input data) {
-    auto local_ctx = std::make_shared<MessageContextTuple>();
-    // If the token was not provided, or we want to use local_ctx pointer as
-    // token
-    uint64_t actual_token =
-        token ? token : reinterpret_cast<uint64_t>(local_ctx.get());
+    uint64_t actual_token = token ? token : new_token();
+    {
+      std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+      message_contexts_.emplace(actual_token, MessageContextTuple{});
+    }
 
     auto final_respond = [this, actual_token](auto&& response_data) {
-      if (final_out_) {
-        final_out_(actual_token, std::forward<decltype(response_data)>(response_data));
+      auto out = final_out_;
+      {
+        std::lock_guard<std::mutex> lock(message_contexts_mutex_);
+        message_contexts_.erase(actual_token);
+      }
+      if (out) {
+        out(actual_token, std::forward<decltype(response_data)>(response_data));
       }
     };
 
@@ -353,6 +396,8 @@ class PipelineHandler {
   FullStepsTuple steps_;
   FinalOut final_out_;
   SessionContextTuple session_contexts_;
+  mutable std::mutex message_contexts_mutex_;
+  std::unordered_map<uint64_t, MessageContextTuple> message_contexts_;
 };
 
 }  // namespace synapse

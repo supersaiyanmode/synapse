@@ -32,9 +32,7 @@ class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
   }
 
   void on_data(std::vector<uint8_t> data) override {
-    static std::atomic<uint64_t> counter{1};
-    uint64_t token = counter.fetch_add(1, std::memory_order_relaxed);
-    pipeline_->on_data(token, std::move(data));
+    pipeline_->on_data(0, std::move(data));
   }
 
  private:
