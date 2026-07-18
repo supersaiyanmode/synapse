@@ -39,8 +39,7 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
     }
 
     const char *protocol_dummy, *path_temp;
-    std::string uri_copy = req_.request_uri;
-    if (lws_parse_uri(uri_copy.data(), &protocol_dummy, &connect_info_.address,
+    if (lws_parse_uri(req_.request_uri.data(), &protocol_dummy, &connect_info_.address,
                       &connect_info_.port, &path_temp)) {
       return;
     }

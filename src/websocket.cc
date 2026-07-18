@@ -37,8 +37,7 @@ class LWSWebSocketClient
     if (!context_) return;
 
     const char *protocol_dummy, *path_temp;
-    std::string uri_copy = url_;
-    if (lws_parse_uri(uri_copy.data(), &protocol_dummy, &connect_info_.address,
+    if (lws_parse_uri(url_.data(), &protocol_dummy, &connect_info_.address,
                       &connect_info_.port, &path_temp)) {
       return;
     }
