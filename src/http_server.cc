@@ -152,6 +152,10 @@ class LWSHTTPServer {
     info_.protocols = protocols_;
     info_.user = this;
     info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+
+    if (parent_data_->scheduler->scheduler_type() == SchedulerType::kLibEvent) {
+      info_.options |= LWS_SERVER_OPTION_LIBEVENT;
+    }
   }
 
   ~LWSHTTPServer() {

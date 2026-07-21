@@ -33,6 +33,10 @@ class LWSWebSocketClient
     creation_info_.user = this;
     creation_info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
 
+    if (scheduler->scheduler_type() == SchedulerType::kLibEvent) {
+      creation_info_.options |= LWS_SERVER_OPTION_LIBEVENT;
+    }
+
     context_ = lws_create_context(&creation_info_);
     if (!context_) return;
 

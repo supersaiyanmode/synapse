@@ -33,14 +33,19 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
     creation_info_.user = this;
     creation_info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
 
+    if (scheduler->scheduler_type() == SchedulerType::kLibEvent) {
+      creation_info_.options |= LWS_SERVER_OPTION_LIBEVENT;
+    }
+
     context_ = lws_create_context(&creation_info_);
     if (!context_) {
       return;
     }
 
     const char *protocol_dummy, *path_temp;
-    if (lws_parse_uri(req_.request_uri.data(), &protocol_dummy, &connect_info_.address,
-                      &connect_info_.port, &path_temp)) {
+    if (lws_parse_uri(req_.request_uri.data(), &protocol_dummy,
+                      &connect_info_.address, &connect_info_.port,
+                      &path_temp)) {
       return;
     }
 

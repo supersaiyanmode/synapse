@@ -19,6 +19,10 @@ class ThreadedScheduler : public Scheduler {
   void schedule(std::function<void()> callback,
                 std::chrono::milliseconds delay) override;
 
+  SchedulerType scheduler_type() override {
+    return SchedulerType::kBuiltInScheduler;
+  }
+
  private:
   std::unique_ptr<impl::ThreadedSchedulerData> data_;
 };
