@@ -18,7 +18,8 @@ namespace synapse {
 inline uint64_t new_token() {
   thread_local std::random_device rd;
   thread_local std::mt19937_64 generator(rd());
-  std::uniform_int_distribution<uint64_t> distribution(1, std::numeric_limits<uint64_t>::max());
+  std::uniform_int_distribution<uint64_t> distribution(
+      1, std::numeric_limits<uint64_t>::max());
   return distribution(generator);
 }
 
@@ -163,10 +164,10 @@ struct has_on_pipeline_start : std::false_type {};
 
 template <typename Step, typename Pipeline>
 struct has_on_pipeline_start<
-    Step, Pipeline, std::void_t<decltype(std::declval<Step&>().on_pipeline_start(
-              std::declval<Pipeline*>(), std::declval<uint64_t>(),
-              std::declval<std::function<void(int)>>()))>>
-    : std::true_type {};
+    Step, Pipeline,
+    std::void_t<decltype(std::declval<Step&>().on_pipeline_start(
+        std::declval<Pipeline*>(), std::declval<uint64_t>(),
+        std::declval<std::function<void(int)>>()))>> : std::true_type {};
 
 template <typename Step, typename Pipeline>
 inline constexpr bool has_on_pipeline_start_v =
@@ -177,8 +178,9 @@ struct has_on_pipeline_stop : std::false_type {};
 
 template <typename Step, typename Pipeline>
 struct has_on_pipeline_stop<
-    Step, Pipeline, std::void_t<decltype(std::declval<Step&>().on_pipeline_stop(
-              std::declval<Pipeline*>(), std::declval<uint64_t>()))>>
+    Step, Pipeline,
+    std::void_t<decltype(std::declval<Step&>().on_pipeline_stop(
+        std::declval<Pipeline*>(), std::declval<uint64_t>()))>>
     : std::true_type {};
 
 template <typename Step, typename Pipeline>
@@ -203,9 +205,7 @@ class PipelineHandler {
   explicit PipelineHandler(GlobalCtx* global_ctx, FinalOut final_out)
       : global_ctx_(global_ctx), steps_(), final_out_(std::move(final_out)) {}
 
-  ~PipelineHandler() {
-    stop();
-  }
+  ~PipelineHandler() { stop(); }
 
   template <typename Input>
   void on_data(uint64_t token, Input data) {
@@ -214,6 +214,18 @@ class PipelineHandler {
 
   template <typename Input>
   void send_data(Input data) {
+    send_data_at<static_cast<int>(sizeof...(Steps)) - 1>(
+        std::forward<Input>(data));
+  }
+
+  template <typename Step, typename Input>
+  void send_data_from(Input data) {
+    constexpr int idx = static_cast<int>(impl::IndexOf<Step, Steps...>::value);
+    send_data_at<idx - 1>(std::forward<Input>(data));
+  }
+
+  template <int Index, typename Input>
+  void send_data_at(Input data) {
     uint64_t sender_token = new_token();
     {
       std::lock_guard<std::mutex> lock(message_contexts_mutex_);
@@ -234,9 +246,9 @@ class PipelineHandler {
         std::make_shared<std::decay_t<decltype(final_respond)>>(
             std::move(final_respond));
 
-    impl::backward_impl<static_cast<int>(sizeof...(Steps)) - 1>(
-        static_cast<Derived*>(this), steps_, sender_token,
-        std::move(shared_respond), std::forward<Input>(data));
+    impl::backward_impl<Index>(static_cast<Derived*>(this), steps_,
+                               sender_token, std::move(shared_respond),
+                               std::forward<Input>(data));
   }
 
   GlobalCtx* global_ctx() const { return global_ctx_; }
@@ -323,8 +335,7 @@ class PipelineHandler {
       if constexpr (impl::has_on_pipeline_start_v<Step, Derived>) {
         auto final_respond = [this](auto&& response_data) {
           if (final_out_) {
-            final_out_(0,
-                std::forward<decltype(response_data)>(response_data));
+            final_out_(0, std::forward<decltype(response_data)>(response_data));
           }
         };
         auto shared_respond =
@@ -333,13 +344,12 @@ class PipelineHandler {
 
         auto respond = [this, shared_respond](auto&& resp_input) mutable {
           impl::backward_impl<static_cast<int>(I) - 1>(
-              static_cast<Derived*>(this), steps_, /*token=*/0,
-              shared_respond,
+              static_cast<Derived*>(this), steps_, /*token=*/0, shared_respond,
               std::forward<decltype(resp_input)>(resp_input));
         };
 
-        std::get<I>(steps_).on_pipeline_start(
-            static_cast<Derived*>(this), /*token=*/0, std::move(respond));
+        std::get<I>(steps_).on_pipeline_start(static_cast<Derived*>(this),
+                                              /*token=*/0, std::move(respond));
       }
       start_steps<I + 1>();
     }
@@ -350,8 +360,8 @@ class PipelineHandler {
     if constexpr (I < sizeof...(Steps)) {
       using Step = std::tuple_element_t<I, FullStepsTuple>;
       if constexpr (impl::has_on_pipeline_stop_v<Step, Derived>) {
-        std::get<I>(steps_).on_pipeline_stop(
-            static_cast<Derived*>(this), /*token=*/0);
+        std::get<I>(steps_).on_pipeline_stop(static_cast<Derived*>(this),
+                                             /*token=*/0);
       }
       stop_steps<I + 1>();
     }

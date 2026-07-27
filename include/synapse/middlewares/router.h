@@ -65,9 +65,10 @@ class Router {
 
     {
       std::lock_guard<std::mutex> lock(next_callbacks_mutex_);
-      next_callbacks_[token] = [next = std::forward<Next>(next)](OuterOutputType out_data) mutable {
-        next(std::move(out_data));
-      };
+      next_callbacks_[token] =
+          [next = std::forward<Next>(next)](OuterOutputType out_data) mutable {
+            next(std::move(out_data));
+          };
     }
 
     bool success = route_request<0>(pipeline, token, std::move(clean_payload));
@@ -88,7 +89,8 @@ class Router {
   }
 
   template <typename Pipeline, typename Respond>
-  void on_pipeline_start(Pipeline* pipeline, uint64_t token, Respond&& respond) {
+  void on_pipeline_start(Pipeline* pipeline, uint64_t token,
+                         Respond&& respond) {
     initialize_handlers<0>(pipeline);
     start_child_pipelines<0>();
   }
@@ -105,19 +107,29 @@ class Router {
       using CurrentRoute = std::tuple_element_t<I, std::tuple<Routes...>>;
       using ChildPipeline = typename CurrentRoute::HandlerType;
 
-      auto child_out = [this, key = CurrentRoute::key](uint64_t token, typename ChildPipeline::OutputTypeType data) {
+      auto child_out = [this, pipeline, key = CurrentRoute::key](
+                           uint64_t token,
+                           typename ChildPipeline::OutputTypeType data) {
         auto reattached = Reattacher::reattach(key, std::move(data));
         NextCallback next_cb;
+        bool found = false;
         {
           std::lock_guard<std::mutex> lock(next_callbacks_mutex_);
           auto it = next_callbacks_.find(token);
           if (it != next_callbacks_.end()) {
             next_cb = std::move(it->second);
             next_callbacks_.erase(it);
+            found = true;
           }
         }
-        if (next_cb) {
-          next_cb(std::move(reattached));
+        if (found) {
+          if (next_cb) {
+            next_cb(std::move(reattached));
+          }
+        } else {
+          using MyType =
+              Router<Extractor, Reattacher, ErrorGenerator, Routes...>;
+          pipeline->template send_data_from<MyType>(std::move(reattached));
         }
       };
 
@@ -153,7 +165,8 @@ class Router {
         child_pipeline->on_data(token, std::forward<Payload>(payload));
         return true;
       } else {
-        return route_request<I + 1>(pipeline, token, std::forward<Payload>(payload));
+        return route_request<I + 1>(pipeline, token,
+                                    std::forward<Payload>(payload));
       }
     } else {
       return false;

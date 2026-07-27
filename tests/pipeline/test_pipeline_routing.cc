@@ -12,8 +12,8 @@
 
 #include <gtest/gtest.h>
 #define private public
-#include <synapse/pipeline.h>
 #include <synapse/middlewares/router.h>
+#include <synapse/pipeline.h>
 #undef private
 
 #include <string>
@@ -27,7 +27,8 @@ struct ConnectionContext {
   int request_counter = 0;
 };
 
-class PipelineA : public PipelineHandler<PipelineA, ConnectionContext, std::string> {
+class PipelineA
+    : public PipelineHandler<PipelineA, ConnectionContext, std::string> {
  public:
   PipelineA(ConnectionContext* ctx, FinalOut out)
       : PipelineHandler(ctx, std::move(out)) {}
@@ -37,13 +38,15 @@ class PipelineA : public PipelineHandler<PipelineA, ConnectionContext, std::stri
   }
 };
 
-class PipelineB : public PipelineHandler<PipelineB, ConnectionContext, std::string> {
+class PipelineB
+    : public PipelineHandler<PipelineB, ConnectionContext, std::string> {
  public:
   PipelineB(ConnectionContext* ctx, FinalOut out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   void handle(uint64_t, std::string data, Respond respond) {
     respond(data + " -> Route B");
+    send_data(data + " -> Route B (async)");
   }
 };
 
@@ -113,18 +116,24 @@ TEST_F(MuxTest, MuxRouteA) {
 }
 
 TEST_F(MuxTest, MuxRouteB) {
-  std::vector<uint8_t> response;
-  MuxPipelineHandler handler(
-      [&response](uint64_t, std::vector<uint8_t> data) { response = data; });
+  std::vector<std::vector<uint8_t>> responses;
+  MuxPipelineHandler handler([&responses](uint64_t, std::vector<uint8_t> data) {
+    responses.push_back(std::move(data));
+  });
   handler.start();
 
   std::vector<uint8_t> input = {2, 'w', 'o', 'r', 'l', 'd'};
   handler.on_data_impl(0, std::move(input));
 
-  ASSERT_FALSE(response.empty());
-  EXPECT_EQ(response[0], 2);
-  std::string response_payload(response.begin() + 1, response.end());
-  EXPECT_EQ(response_payload, "world -> Route B");
+  ASSERT_EQ(responses.size(), 2);
+
+  EXPECT_EQ(responses[0][0], 2);
+  std::string first_payload(responses[0].begin() + 1, responses[0].end());
+  EXPECT_EQ(first_payload, "world -> Route B");
+
+  EXPECT_EQ(responses[1][0], 2);
+  std::string second_payload(responses[1].begin() + 1, responses[1].end());
+  EXPECT_EQ(second_payload, "world -> Route B (async)");
 }
 
 TEST_F(MuxTest, MuxInvalidRoute) {
@@ -140,5 +149,5 @@ TEST_F(MuxTest, MuxInvalidRoute) {
   EXPECT_EQ(response_str, "error:invalid_route");
 }
 
-} // namespace
-} // namespace synapse
+}  // namespace
+}  // namespace synapse
