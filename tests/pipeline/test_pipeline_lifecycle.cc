@@ -45,8 +45,7 @@ struct StartAwareStep {
 
   template <typename Pipeline, typename Respond>
   void on_pipeline_start(Pipeline* pipeline, uint64_t token, Respond respond) {
-    auto& session =
-        pipeline->template get_session_state<StartAwareStep>();
+    auto& session = pipeline->template get_session_state<StartAwareStep>();
     session.started = true;
 
     std::string msg = "init:" + pipeline->global_ctx()->auth_token;
@@ -105,10 +104,10 @@ TEST_F(PipelineLifecycleTest, StartCallsOnPipelineStart) {
   LifecycleContext ctx;
   std::string output;
 
-  LifecyclePipeline pipeline(
-      &ctx, [&output](uint64_t, std::vector<uint8_t> data) {
-        output = std::string(data.begin(), data.end());
-      });
+  LifecyclePipeline pipeline(&ctx,
+                             [&output](uint64_t, std::vector<uint8_t> data) {
+                               output = std::string(data.begin(), data.end());
+                             });
 
   pipeline.start();
 
@@ -120,10 +119,10 @@ TEST_F(PipelineLifecycleTest, StartRespondFlowsThroughBackwardPath) {
   LifecycleContext ctx;
   std::string output;
 
-  LifecyclePipeline pipeline(
-      &ctx, [&output](uint64_t, std::vector<uint8_t> data) {
-        output = std::string(data.begin(), data.end());
-      });
+  LifecyclePipeline pipeline(&ctx,
+                             [&output](uint64_t, std::vector<uint8_t> data) {
+                               output = std::string(data.begin(), data.end());
+                             });
 
   pipeline.start();
 
@@ -152,10 +151,10 @@ TEST_F(PipelineLifecycleTest, StartIsNoOpWithoutHook) {
   LifecycleContext ctx;
   std::string output;
 
-  NoLifecyclePipeline pipeline(
-      &ctx, [&output](uint64_t, std::vector<uint8_t> data) {
-        output = std::string(data.begin(), data.end());
-      });
+  NoLifecyclePipeline pipeline(&ctx,
+                               [&output](uint64_t, std::vector<uint8_t> data) {
+                                 output = std::string(data.begin(), data.end());
+                               });
 
   pipeline.start();
 
@@ -164,8 +163,7 @@ TEST_F(PipelineLifecycleTest, StartIsNoOpWithoutHook) {
 
   // Normal data flow still works.
   std::string msg = "hello";
-  pipeline.on_data_impl(0,
-                        std::vector<uint8_t>(msg.begin(), msg.end()));
+  pipeline.on_data_impl(0, std::vector<uint8_t>(msg.begin(), msg.end()));
   EXPECT_EQ(output, "hello|tagged");
 }
 
@@ -176,8 +174,7 @@ struct SecondStartStep {
 
   template <typename Pipeline, typename Respond>
   void on_pipeline_start(Pipeline* pipeline, uint64_t token, Respond respond) {
-    auto& session =
-        pipeline->template get_session_state<SecondStartStep>();
+    auto& session = pipeline->template get_session_state<SecondStartStep>();
     session.start_order = ++pipeline->global_ctx()->call_counter;
   }
 
@@ -201,8 +198,7 @@ struct FirstStartStep {
 
   template <typename Pipeline, typename Respond>
   void on_pipeline_start(Pipeline* pipeline, uint64_t token, Respond respond) {
-    auto& session =
-        pipeline->template get_session_state<FirstStartStep>();
+    auto& session = pipeline->template get_session_state<FirstStartStep>();
     session.start_order = ++pipeline->global_ctx()->call_counter;
   }
 
@@ -240,8 +236,7 @@ class MultiStartPipeline
 
 TEST_F(PipelineLifecycleTest, MultipleStartHooksCalledInOrder) {
   MultiStartContext ctx;
-  MultiStartPipeline pipeline(
-      &ctx, [](uint64_t, std::vector<uint8_t>) {});
+  MultiStartPipeline pipeline(&ctx, [](uint64_t, std::vector<uint8_t>) {});
 
   pipeline.start();
 

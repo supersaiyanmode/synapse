@@ -15,13 +15,13 @@ template <typename Handler, typename Context>
 HTTPAsyncHandler make_http_pipeline(Context* ctx) {
   return [ctx](HTTPRequest req, HTTPResponder respond) {
     auto p_handler = new Handler*(nullptr);
-    *p_handler = new Handler(
-        ctx, [p_handler, respond = std::move(respond)](uint64_t, HTTPResponse res) {
-          respond(std::move(res));
-          auto h = *p_handler;
-          delete p_handler;
-          delete h;
-        });
+    *p_handler = new Handler(ctx, [p_handler, respond = std::move(respond)](
+                                      uint64_t, HTTPResponse res) {
+      respond(std::move(res));
+      auto h = *p_handler;
+      delete p_handler;
+      delete h;
+    });
     (*p_handler)->start();
     (*p_handler)->on_data(0, std::move(req));
   };

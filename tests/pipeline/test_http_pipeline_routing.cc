@@ -13,8 +13,8 @@
 #include <gtest/gtest.h>
 #include <synapse/http.h>
 #define private public
-#include <synapse/pipeline.h>
 #include <synapse/middlewares/router.h>
+#include <synapse/pipeline.h>
 #undef private
 
 #include <string>
@@ -30,9 +30,11 @@ struct HTTPContext {
 
 enum class HTTPRouteKey { GET_USER = 1, POST_DATA = 2 };
 
-class GetUserPipeline : public PipelineHandler<GetUserPipeline, HTTPContext, HTTPResponse> {
+class GetUserPipeline
+    : public PipelineHandler<GetUserPipeline, HTTPContext, HTTPResponse> {
  public:
-  GetUserPipeline(HTTPContext* ctx, std::function<void(uint64_t, HTTPResponse)> out)
+  GetUserPipeline(HTTPContext* ctx,
+                  std::function<void(uint64_t, HTTPResponse)> out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   template <typename Respond>
@@ -44,9 +46,11 @@ class GetUserPipeline : public PipelineHandler<GetUserPipeline, HTTPContext, HTT
   }
 };
 
-class PostDataPipeline : public PipelineHandler<PostDataPipeline, HTTPContext, HTTPResponse> {
+class PostDataPipeline
+    : public PipelineHandler<PostDataPipeline, HTTPContext, HTTPResponse> {
  public:
-  PostDataPipeline(HTTPContext* ctx, std::function<void(uint64_t, HTTPResponse)> out)
+  PostDataPipeline(HTTPContext* ctx,
+                   std::function<void(uint64_t, HTTPResponse)> out)
       : PipelineHandler(ctx, std::move(out)) {}
 
   template <typename Respond>
@@ -96,8 +100,9 @@ class HTTPMuxPipelineHandler
                  Route<HTTPRouteKey::GET_USER, GetUserPipeline>,
                  Route<HTTPRouteKey::POST_DATA, PostDataPipeline>>> {
  public:
-  HTTPMuxPipelineHandler(HTTPContext* ctx,
-                         std::function<void(uint64_t, HTTPResponse)> final_out = {})
+  HTTPMuxPipelineHandler(
+      HTTPContext* ctx,
+      std::function<void(uint64_t, HTTPResponse)> final_out = {})
       : PipelineHandler<
             HTTPMuxPipelineHandler, HTTPContext, HTTPResponse,
             Router<HTTPExtractor, HTTPReattacher, HTTPErrorGenerator,
@@ -119,9 +124,10 @@ class HTTPMuxTest : public ::testing::Test {
 
 TEST_F(HTTPMuxTest, MuxGetUserRoute) {
   HTTPResponse final_response;
-  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
-    final_response = std::move(res);
-  });
+  HTTPMuxPipelineHandler handler(&ctx_,
+                                 [&final_response](uint64_t, HTTPResponse res) {
+                                   final_response = std::move(res);
+                                 });
   handler.start();
   HTTPRequest req;
   req.method = HTTPMethod::Get;
@@ -137,9 +143,10 @@ TEST_F(HTTPMuxTest, MuxGetUserRoute) {
 
 TEST_F(HTTPMuxTest, MuxPostDataRoute) {
   HTTPResponse final_response;
-  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
-    final_response = std::move(res);
-  });
+  HTTPMuxPipelineHandler handler(&ctx_,
+                                 [&final_response](uint64_t, HTTPResponse res) {
+                                   final_response = std::move(res);
+                                 });
   handler.start();
   HTTPRequest req;
   req.method = HTTPMethod::Post;
@@ -155,9 +162,10 @@ TEST_F(HTTPMuxTest, MuxPostDataRoute) {
 
 TEST_F(HTTPMuxTest, MuxNotFoundRoute) {
   HTTPResponse final_response;
-  HTTPMuxPipelineHandler handler(&ctx_, [&final_response](uint64_t, HTTPResponse res) {
-    final_response = std::move(res);
-  });
+  HTTPMuxPipelineHandler handler(&ctx_,
+                                 [&final_response](uint64_t, HTTPResponse res) {
+                                   final_response = std::move(res);
+                                 });
   handler.start();
   HTTPRequest req;
   req.method = HTTPMethod::Get;
@@ -170,5 +178,5 @@ TEST_F(HTTPMuxTest, MuxNotFoundRoute) {
   EXPECT_EQ(std::get<std::string>(final_response.body), "Not Found");
 }
 
-} // namespace
-} // namespace synapse
+}  // namespace
+}  // namespace synapse

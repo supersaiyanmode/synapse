@@ -21,7 +21,9 @@ struct HTTPContext {
 enum class RouteID { GET_HELLO, GET_STATUS };
 
 // Handlers
-class HelloPipeline : public synapse::PipelineHandler<HelloPipeline, HTTPContext, synapse::HTTPResponse> {
+class HelloPipeline
+    : public synapse::PipelineHandler<HelloPipeline, HTTPContext,
+                                      synapse::HTTPResponse> {
  public:
   HelloPipeline(HTTPContext* ctx, FinalOut out)
       : PipelineHandler(ctx, std::move(out)) {}
@@ -35,7 +37,9 @@ class HelloPipeline : public synapse::PipelineHandler<HelloPipeline, HTTPContext
   }
 };
 
-class StatusPipeline : public synapse::PipelineHandler<StatusPipeline, HTTPContext, synapse::HTTPResponse> {
+class StatusPipeline
+    : public synapse::PipelineHandler<StatusPipeline, HTTPContext,
+                                      synapse::HTTPResponse> {
  public:
   StatusPipeline(HTTPContext* ctx, FinalOut out)
       : PipelineHandler(ctx, std::move(out)) {}
@@ -162,9 +166,10 @@ int main() {
         auto future = promise.get_future();
 
         HTTPContext ctx{"ServerCtx"};
-        HTTPMuxPipeline pipeline(&ctx, [&promise](uint64_t, synapse::HTTPResponse res) {
-          promise.set_value(std::move(res));
-        });
+        HTTPMuxPipeline pipeline(
+            &ctx, [&promise](uint64_t, synapse::HTTPResponse res) {
+              promise.set_value(std::move(res));
+            });
 
         pipeline.on_data(1, request);
         return future.get();

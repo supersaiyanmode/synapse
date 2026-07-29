@@ -1,9 +1,11 @@
 /**
  * @file test_rle_pipeline.cc
- * @brief Integration tests for Run-Length-Encoded framing middleware within a pipeline.
+ * @brief Integration tests for Run-Length-Encoded framing middleware within a
+ * pipeline.
  *
  * Common Setup:
- * - RLEIntegrationHandler: uses a pipeline composed of RLE<4> framing and StringConverter.
+ * - RLEIntegrationHandler: uses a pipeline composed of RLE<4> framing and
+ * StringConverter.
  * - RLE<4> parses 4-byte big-endian length prefix.
  * - The handler echoes messages and sends server-initiated notifications.
  */
@@ -12,9 +14,9 @@
 #include <synapse/middlewares/rle.h>
 #include <synapse/pipeline.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
-#include <algorithm>
 
 namespace synapse {
 
@@ -68,8 +70,9 @@ class RLETest : public ::testing::Test {};
 
 TEST_F(RLETest, FullFlow) {
   std::vector<std::vector<uint8_t>> msgs;
-  RLEIntegrationHandler handler(
-      [&msgs](uint64_t, std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
+  RLEIntegrationHandler handler([&msgs](uint64_t, std::vector<uint8_t> data) {
+    msgs.push_back(std::move(data));
+  });
 
   handler.on_data(1, make_rle_packet("hello"));
 
@@ -86,8 +89,9 @@ TEST_F(RLETest, FullFlow) {
 
 TEST_F(RLETest, MultipleMessagesInOnePacket) {
   std::vector<std::vector<uint8_t>> msgs;
-  RLEIntegrationHandler handler(
-      [&msgs](uint64_t, std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
+  RLEIntegrationHandler handler([&msgs](uint64_t, std::vector<uint8_t> data) {
+    msgs.push_back(std::move(data));
+  });
 
   std::vector<uint8_t> packet = make_rle_packet("msg1");
   auto p2 = make_rle_packet("message2");
@@ -112,8 +116,9 @@ TEST_F(RLETest, MultipleMessagesInOnePacket) {
 
 TEST_F(RLETest, FragmentedMessages) {
   std::vector<std::vector<uint8_t>> msgs;
-  RLEIntegrationHandler handler(
-      [&msgs](uint64_t, std::vector<uint8_t> data) { msgs.push_back(std::move(data)); });
+  RLEIntegrationHandler handler([&msgs](uint64_t, std::vector<uint8_t> data) {
+    msgs.push_back(std::move(data));
+  });
 
   // Send "hello" in 3 chunks
   std::vector<uint8_t> chunk1 = {0, 0};

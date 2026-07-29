@@ -6,9 +6,11 @@
  * - ConnectionContext: stores auth token ("secret123") and request_counter.
  * - TestPipelineHandler: uses a pipeline composed of:
  *   1. StringConverter: Converts binary payload to std::string and back.
- *   2. DataExtractor: Validates "data:" prefix and extracts content, returning "error:bad_format" or "error:data_missing" on failure.
+ *   2. DataExtractor: Validates "data:" prefix and extracts content, returning
+ * "error:bad_format" or "error:data_missing" on failure.
  *   3. RequestTracker: Tracks individual message request IDs.
- *   4. Auth: Session-scoped authentication. Rejects with "bad_auth" or allows subsequent requests.
+ *   4. Auth: Session-scoped authentication. Rejects with "bad_auth" or allows
+ * subsequent requests.
  */
 
 #include <gtest/gtest.h>
@@ -143,9 +145,10 @@ class PipelineIntegrationTest : public ::testing::Test {};
 
 TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
   std::string response_str;
-  TestPipelineHandler handler([&response_str](uint64_t, std::vector<uint8_t> data) {
-    response_str = std::string(data.begin(), data.end());
-  });
+  TestPipelineHandler handler(
+      [&response_str](uint64_t, std::vector<uint8_t> data) {
+        response_str = std::string(data.begin(), data.end());
+      });
 
   std::string input = "bad_format";
   handler.on_data_impl(0, std::vector<uint8_t>(input.begin(), input.end()));
@@ -154,9 +157,10 @@ TEST_F(PipelineIntegrationTest, InterceptAtExtractor) {
 
 TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
   std::string response_str;
-  TestPipelineHandler handler([&response_str](uint64_t, std::vector<uint8_t> data) {
-    response_str = std::string(data.begin(), data.end());
-  });
+  TestPipelineHandler handler(
+      [&response_str](uint64_t, std::vector<uint8_t> data) {
+        response_str = std::string(data.begin(), data.end());
+      });
 
   std::string input = "data:wrong";
   handler.on_data_impl(0, std::vector<uint8_t>(input.begin(), input.end()));
@@ -165,9 +169,10 @@ TEST_F(PipelineIntegrationTest, InterceptAtAuth) {
 
 TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
   std::string response_str;
-  TestPipelineHandler handler([&response_str](uint64_t, std::vector<uint8_t> data) {
-    response_str = std::string(data.begin(), data.end());
-  });
+  TestPipelineHandler handler(
+      [&response_str](uint64_t, std::vector<uint8_t> data) {
+        response_str = std::string(data.begin(), data.end());
+      });
 
   std::string input = "data:secret123";
   handler.on_data_impl(0, std::vector<uint8_t>(input.begin(), input.end()));
@@ -176,9 +181,10 @@ TEST_F(PipelineIntegrationTest, SuccessfulAuth) {
 
 TEST_F(PipelineIntegrationTest, FullFlowAfterAuth) {
   std::vector<std::string> responses;
-  TestPipelineHandler handler([&responses](uint64_t, std::vector<uint8_t> data) {
-    responses.push_back(std::string(data.begin(), data.end()));
-  });
+  TestPipelineHandler handler(
+      [&responses](uint64_t, std::vector<uint8_t> data) {
+        responses.push_back(std::string(data.begin(), data.end()));
+      });
 
   std::string input1 = "data:secret123";
   handler.on_data_impl(0, std::vector<uint8_t>(input1.begin(), input1.end()));

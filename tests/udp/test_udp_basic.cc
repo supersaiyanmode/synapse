@@ -44,7 +44,8 @@ TEST_F(UDPTest, BasicSendReceive) {
 
   socket_sender->send_to({"127.0.0.1", 40789}, expected_payload);
 
-  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   EXPECT_EQ(future.get(), expected_payload);
 }
 

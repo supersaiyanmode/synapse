@@ -126,15 +126,16 @@ TEST_F(WebSocketPipelineTest, PerConnectionPipelineTest) {
   std::promise<ClientWebSocketPipeline*> pipeline_promise1;
   auto pipeline_future1 = pipeline_promise1.get_future();
   auto inner_factory1 = [&client_ctx1, &pipeline_promise1](auto responder) {
-    auto p = std::make_unique<ClientWebSocketPipeline>(
-        &client_ctx1, std::move(responder));
+    auto p = std::make_unique<ClientWebSocketPipeline>(&client_ctx1,
+                                                       std::move(responder));
     pipeline_promise1.set_value(p.get());
     return p;
   };
   auto client_factory_wrapped1 = make_websocket_client_pipeline(inner_factory1);
   using ClientWrapper1 = WebSocketPipelineWrapper<decltype(inner_factory1)>;
 
-  auto* client1 = connect<ClientWrapper1>("/ws_pipeline", client_factory_wrapped1);
+  auto* client1 =
+      connect<ClientWrapper1>("/ws_pipeline", client_factory_wrapped1);
   ASSERT_NE(client1, nullptr);
   auto* pipeline1 = pipeline_future1.get();
   ASSERT_NE(pipeline1, nullptr);
@@ -143,15 +144,16 @@ TEST_F(WebSocketPipelineTest, PerConnectionPipelineTest) {
   std::promise<ClientWebSocketPipeline*> pipeline_promise2;
   auto pipeline_future2 = pipeline_promise2.get_future();
   auto inner_factory2 = [&client_ctx2, &pipeline_promise2](auto responder) {
-    auto p = std::make_unique<ClientWebSocketPipeline>(
-        &client_ctx2, std::move(responder));
+    auto p = std::make_unique<ClientWebSocketPipeline>(&client_ctx2,
+                                                       std::move(responder));
     pipeline_promise2.set_value(p.get());
     return p;
   };
   auto client_factory_wrapped2 = make_websocket_client_pipeline(inner_factory2);
   using ClientWrapper2 = WebSocketPipelineWrapper<decltype(inner_factory2)>;
 
-  auto* client2 = connect<ClientWrapper2>("/ws_pipeline", client_factory_wrapped2);
+  auto* client2 =
+      connect<ClientWrapper2>("/ws_pipeline", client_factory_wrapped2);
   ASSERT_NE(client2, nullptr);
   auto* pipeline2 = pipeline_future2.get();
   ASSERT_NE(pipeline2, nullptr);

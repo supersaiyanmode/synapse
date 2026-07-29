@@ -40,7 +40,8 @@ TEST_F(HTTPBasicTest, BasicGetRequest) {
               resp_promise.set_value(resp);
             });
 
-  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   auto resp = resp_future.get();
   EXPECT_EQ(resp.status_code, 200);
   EXPECT_EQ(std::get<std::string>(resp.body), "world");
@@ -64,7 +65,8 @@ TEST_F(HTTPBasicTest, FallbackHandler) {
               resp_promise.set_value(resp);
             });
 
-  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   auto resp = resp_future.get();
   EXPECT_EQ(resp.status_code, 404);
   EXPECT_EQ(std::get<std::string>(resp.body), "custom not found");
@@ -86,14 +88,19 @@ TEST_F(HTTPBasicTest, PostWithBody) {
     return resp;
   });
 
-  HTTPRequest req{HTTPMethod::Post, "http://localhost:40789/post", {}, {}, std::string("hello world")};
+  HTTPRequest req{HTTPMethod::Post,
+                  "http://localhost:40789/post",
+                  {},
+                  {},
+                  std::string("hello world")};
 
   open_http(&server_scheduler_, std::move(req),
             [&resp_promise](const HTTPResponse& resp) {
               resp_promise.set_value(resp);
             });
 
-  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   auto resp = resp_future.get();
   EXPECT_EQ(resp.status_code, 200);
   EXPECT_EQ(std::get<std::string>(resp.body), "Echo: hello world");
@@ -117,7 +124,8 @@ TEST_F(HTTPBasicTest, ClientGetRequest) {
               resp_promise.set_value(resp);
             });
 
-  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   auto resp = resp_future.get();
   EXPECT_EQ(resp.status_code, 200);
   EXPECT_EQ(std::get<std::string>(resp.body), "client_test_ok");

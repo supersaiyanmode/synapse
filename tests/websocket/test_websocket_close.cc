@@ -15,8 +15,10 @@ namespace {
 
 class TrackedServerHandler : public WebSocketConnectionHandler {
  public:
-  TrackedServerHandler(WebSocketConnection conn, std::promise<void>& destroy_promise)
-      : WebSocketConnectionHandler(std::move(conn)), destroy_promise_(destroy_promise) {}
+  TrackedServerHandler(WebSocketConnection conn,
+                       std::promise<void>& destroy_promise)
+      : WebSocketConnectionHandler(std::move(conn)),
+        destroy_promise_(destroy_promise) {}
 
   ~TrackedServerHandler() override {
     try {
@@ -34,8 +36,10 @@ class TrackedServerHandler : public WebSocketConnectionHandler {
 
 class TrackedClientHandler : public WebSocketConnectionHandler {
  public:
-  TrackedClientHandler(WebSocketConnection conn, std::promise<void>& destroy_promise)
-      : WebSocketConnectionHandler(std::move(conn)), destroy_promise_(destroy_promise) {}
+  TrackedClientHandler(WebSocketConnection conn,
+                       std::promise<void>& destroy_promise)
+      : WebSocketConnectionHandler(std::move(conn)),
+        destroy_promise_(destroy_promise) {}
 
   ~TrackedClientHandler() override {
     try {
@@ -58,16 +62,18 @@ TEST_F(WebSocketCloseTest, ClientInitiatedClose) {
   auto server_destroy_future = server_destroy_promise.get_future();
 
   server_->register_handler(
-      "/ws_close",
-      std::make_unique<WebSocketController>([&server_destroy_promise](WebSocketConnection conn) {
-        return std::make_unique<TrackedServerHandler>(std::move(conn), server_destroy_promise);
-      }));
+      "/ws_close", std::make_unique<WebSocketController>(
+                       [&server_destroy_promise](WebSocketConnection conn) {
+                         return std::make_unique<TrackedServerHandler>(
+                             std::move(conn), server_destroy_promise);
+                       }));
 
   std::promise<void> client_destroy_promise;
   auto client_destroy_future = client_destroy_promise.get_future();
 
   auto client_factory = [&client_destroy_promise](WebSocketConnection conn) {
-    return std::make_unique<TrackedClientHandler>(std::move(conn), client_destroy_promise);
+    return std::make_unique<TrackedClientHandler>(std::move(conn),
+                                                  client_destroy_promise);
   };
 
   std::string url = "ws://127.0.0.1:" + std::to_string(kTestPort) + "/ws_close";
@@ -77,12 +83,14 @@ TEST_F(WebSocketCloseTest, ClientInitiatedClose) {
 
   client_scheduler_.schedule(
       [this, url, client_factory, &client_promise]() mutable {
-        auto c = open_websocket(&client_scheduler_, url, std::move(client_factory));
+        auto c =
+            open_websocket(&client_scheduler_, url, std::move(client_factory));
         client_promise.set_value(std::move(c));
       },
       std::chrono::milliseconds(0));
 
-  ASSERT_EQ(client_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(client_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
   auto client = client_future.get();
   ASSERT_NE(client, nullptr);
 
@@ -93,8 +101,10 @@ TEST_F(WebSocketCloseTest, ClientInitiatedClose) {
   client->close();
 
   // Verify that the handlers on both sides are destroyed
-  EXPECT_EQ(server_destroy_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-  EXPECT_EQ(client_destroy_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  EXPECT_EQ(server_destroy_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
+  EXPECT_EQ(client_destroy_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
 }
 
 }  // namespace

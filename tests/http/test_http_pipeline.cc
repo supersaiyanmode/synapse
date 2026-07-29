@@ -5,7 +5,9 @@
  * Common Setup:
  * - HTTPContext: stores auth key and authorized status.
  * - TestHTTPPipelineHandler: composed of two middlewares:
- *   1. HTTPAuthMiddleware: Validates "authorization" header. If match, marks as authorized. Appends "location: http://auth_success" header to the response on postprocess.
+ *   1. HTTPAuthMiddleware: Validates "authorization" header. If match, marks as
+ * authorized. Appends "location: http://auth_success" header to the response on
+ * postprocess.
  *   2. HTTPTransformMiddleware: Uppercases the "referer" header.
  * - Handler: Echoes the referer header.
  */
@@ -82,8 +84,9 @@ class TestHTTPPipelineHandler
     : public PipelineHandler<TestHTTPPipelineHandler, HTTPContext, HTTPResponse,
                              HTTPAuthMiddleware, HTTPTransformMiddleware> {
  public:
-  TestHTTPPipelineHandler(HTTPContext* ctx,
-                          std::function<void(uint64_t, HTTPResponse)> final_out = {})
+  TestHTTPPipelineHandler(
+      HTTPContext* ctx,
+      std::function<void(uint64_t, HTTPResponse)> final_out = {})
       : PipelineHandler<TestHTTPPipelineHandler, HTTPContext, HTTPResponse,
                         HTTPAuthMiddleware, HTTPTransformMiddleware>(
             ctx, std::move(final_out)) {}
@@ -114,7 +117,8 @@ class HTTPPipelineTest : public SynapseCommonFixture {
 };
 
 TEST_F(HTTPPipelineTest, Unauthorized) {
-  server_->register_handler("/api", make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
+  server_->register_handler("/api",
+                            make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
 
   std::promise<HTTPResponse> resp_promise;
   auto resp_future = resp_promise.get_future();
@@ -130,7 +134,8 @@ TEST_F(HTTPPipelineTest, Unauthorized) {
               resp_promise.set_value(resp);
             });
 
-  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
 
   auto res = resp_future.get();
   EXPECT_EQ(res.status_code, 401);
@@ -139,7 +144,8 @@ TEST_F(HTTPPipelineTest, Unauthorized) {
 }
 
 TEST_F(HTTPPipelineTest, SuccessfulFlow) {
-  server_->register_handler("/api", make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
+  server_->register_handler("/api",
+                            make_http_pipeline<TestHTTPPipelineHandler>(&ctx_));
 
   std::promise<HTTPResponse> resp_promise;
   auto resp_future = resp_promise.get_future();
@@ -155,7 +161,8 @@ TEST_F(HTTPPipelineTest, SuccessfulFlow) {
               resp_promise.set_value(resp);
             });
 
-  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
 
   auto res = resp_future.get();
   EXPECT_EQ(res.status_code, 200);

@@ -21,13 +21,15 @@ struct unwrap_unique_ptr {};
 template <typename Factory>
 class WebSocketPipelineWrapper : public WebSocketConnectionHandler {
   using PipelineType = typename std::invoke_result_t<
-      Factory, std::function<void(uint64_t, std::vector<uint8_t>)>>::element_type;
+      Factory,
+      std::function<void(uint64_t, std::vector<uint8_t>)>>::element_type;
 
  public:
   WebSocketPipelineWrapper(WebSocketConnection conn, Factory factory)
       : WebSocketConnectionHandler(std::move(conn)),
-        pipeline_(factory(
-            [this](uint64_t, std::vector<uint8_t> data) { send(std::move(data)); })) {
+        pipeline_(factory([this](uint64_t, std::vector<uint8_t> data) {
+          send(std::move(data));
+        })) {
     pipeline_->start();
   }
 
