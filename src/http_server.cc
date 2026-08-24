@@ -87,6 +87,8 @@ class WebSocketClientImpl : public WebSocketClient {
     lws_cancel_service(lws_get_context(wsi_));
   }
 
+  void start() override {}
+
   bool write_backlog() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (should_close_) {

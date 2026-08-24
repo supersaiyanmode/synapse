@@ -69,7 +69,7 @@ class LWSHTTPClientv2 : public HTTPClient {
     }
   }
 
-  void start() {
+  void start() override {
     lws_client_connect_via_info(&connect_info_);
     if (!wsi_) {
       return;

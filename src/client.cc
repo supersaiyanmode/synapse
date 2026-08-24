@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace synapse {
 
@@ -40,12 +41,27 @@ class LWSClient : public Client,
     if (!context_) {
       return;
     }
+    active_ = true;
   }
 
   void service() {
     if (!active_) {
       return;
     }
+
+    std::vector<std::unique_ptr<Connection>> pending;
+    {
+      std::lock_guard<std::mutex> lock(pending_mutex_);
+      pending.swap(pending_connections_);
+    }
+    for (auto& conn : pending) {
+      if (conn) {
+        conn->start();
+        // TODO: Check status before pushing into connections_ here.
+        connections_.push_back(std::move(conn));
+      }
+    }
+
     if (context_) {
       lws_service(context_, 0);
     }
@@ -71,7 +87,13 @@ class LWSClient : public Client,
                                          std::move(callback));
 
     auto* client_raw = client.get();
-    // pending_connections_.push_back(std::move(client));
+    {
+      std::lock_guard<std::mutex> lock(pending_mutex_);
+      pending_connections_.push_back(std::move(client));
+    }
+    if (context_) {
+      lws_cancel_service(context_);
+    }
     return client_raw;
   }
 
@@ -98,6 +120,10 @@ class LWSClient : public Client,
   lws_context_creation_info creation_info_;
   lws_context* context_ = nullptr;
   lws_protocols protocols_[3];
+
+  std::mutex pending_mutex_;
+  std::vector<std::unique_ptr<Connection>> pending_connections_;
+  std::vector<std::unique_ptr<Connection>> connections_;
 };
 
 }  // namespace

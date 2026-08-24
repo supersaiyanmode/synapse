@@ -86,6 +86,8 @@ class LWSWebSocketClient
     }
   }
 
+  void start() override {}
+
   void service() {
     {
       std::lock_guard<std::mutex> lock(mutex_);

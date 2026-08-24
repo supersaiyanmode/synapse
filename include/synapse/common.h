@@ -12,6 +12,7 @@ enum class TimeoutBehavior {
 struct Connection {
   virtual ~Connection() = default;
   virtual void close() = 0;
+  virtual void start() = 0;
 };
 
 }  // namespace synapse
