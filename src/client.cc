@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace synapse {
@@ -15,7 +16,44 @@ namespace {
 
 static constexpr std::chrono::milliseconds kServiceInterval{1};
 
+struct ConnectionHash {
+  using is_transparent = void;
+
+  size_t operator()(const std::unique_ptr<Connection>& ptr) const {
+    return std::hash<const Connection*>{}(ptr.get());
+  }
+
+  size_t operator()(const Connection* ptr) const {
+    return std::hash<const Connection*>{}(ptr);
+  }
+};
+
+struct ConnectionEqual {
+  using is_transparent = void;
+
+  bool operator()(const std::unique_ptr<Connection>& lhs,
+                  const std::unique_ptr<Connection>& rhs) const {
+    return lhs.get() == rhs.get();
+  }
+
+  bool operator()(const std::unique_ptr<Connection>& lhs,
+                  const Connection* rhs) const {
+    return lhs.get() == rhs;
+  }
+
+  bool operator()(const Connection* lhs,
+                  const std::unique_ptr<Connection>& rhs) const {
+    return lhs == rhs.get();
+  }
+
+  bool operator()(const Connection* lhs,
+                  const Connection* rhs) const {
+    return lhs == rhs;
+  }
+};
+
 class LWSClient : public Client,
+                  public ConnectionManager,
                   public std::enable_shared_from_this<LWSClient> {
  public:
   explicit LWSClient(Scheduler* scheduler) : scheduler_(scheduler) {
@@ -44,6 +82,13 @@ class LWSClient : public Client,
     active_ = true;
   }
 
+  void remove(Connection* conn) override {
+    std::unique_lock<std::mutex> lock(connections_mutex_);
+    if (auto it = connections_.find(conn); it != connections_.end()) {
+      connections_.erase(it);
+    }
+  }
+
   void service() {
     if (!active_) {
       return;
@@ -51,20 +96,29 @@ class LWSClient : public Client,
 
     std::vector<std::unique_ptr<Connection>> pending;
     {
-      std::lock_guard<std::mutex> lock(pending_mutex_);
+      std::unique_lock<std::mutex> lock(pending_mutex_);
       pending.swap(pending_connections_);
     }
+
     for (auto& conn : pending) {
       if (conn) {
         conn->start();
-        // TODO: Check status before pushing into connections_ here.
-        connections_.push_back(std::move(conn));
+      }
+    }
+
+    {
+      std::unique_lock<std::mutex> lock(connections_mutex_);
+      for (auto& conn : pending) {
+        if (conn) {
+          connections_.insert(std::move(conn));
+        }
       }
     }
 
     if (context_) {
       lws_service(context_, 0);
     }
+
     auto self = shared_from_this();
     scheduler_->schedule([self]() { self->service(); }, kServiceInterval);
   }
@@ -83,12 +137,12 @@ class LWSClient : public Client,
       return nullptr;
     }
 
-    auto client = impl::make_http_client(context_, std::move(request),
+    auto client = impl::make_http_client(context_, *this, std::move(request),
                                          std::move(callback));
 
     auto* client_raw = client.get();
     {
-      std::lock_guard<std::mutex> lock(pending_mutex_);
+      std::unique_lock<std::mutex> lock(pending_mutex_);
       pending_connections_.push_back(std::move(client));
     }
     if (context_) {
@@ -123,7 +177,11 @@ class LWSClient : public Client,
 
   std::mutex pending_mutex_;
   std::vector<std::unique_ptr<Connection>> pending_connections_;
-  std::vector<std::unique_ptr<Connection>> connections_;
+
+  std::mutex connections_mutex_;
+  std::unordered_set<std::unique_ptr<Connection>, ConnectionHash,
+                     ConnectionEqual>
+      connections_;
 };
 
 }  // namespace

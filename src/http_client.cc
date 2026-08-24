@@ -14,9 +14,12 @@ static constexpr std::chrono::milliseconds kServiceInterval{1};
 
 class LWSHTTPClientv2 : public HTTPClient {
  public:
-  LWSHTTPClientv2(lws_context* context, HTTPRequest&& req,
+  LWSHTTPClientv2(lws_context* context, ConnectionManager& connection_manager,
+                  HTTPRequest&& req,
                   std::function<void(const HTTPResponse&)>&& callback)
-      : req_(std::move(req)), callback_(std::move(callback)) {
+      : req_(std::move(req)),
+        callback_(std::move(callback)),
+        connection_manager_(connection_manager) {
     std::memset(&connect_info_, 0, sizeof(connect_info_));
 
     const char *protocol_dummy, *path_temp;
@@ -79,13 +82,23 @@ class LWSHTTPClientv2 : public HTTPClient {
     active_ = true;
   }
 
-  void close() override {}
+  void close() override {
+    active_ = false;
+    if (wsi_) {
+      lws_callback_on_writable(wsi_);
+    }
+  }
 
   HTTPRequestStatus status() override { return status_; }
 
   ~LWSHTTPClientv2() override {}
 
  private:
+  int remove_and_close() {
+    connection_manager_.remove(this);
+    return -1;
+  }
+
   static int callback(lws* wsi, enum lws_callback_reasons reason, void* user,
                       void* in, size_t len) {
     auto* protocol = lws_get_protocol(wsi);
@@ -99,11 +112,14 @@ class LWSHTTPClientv2 : public HTTPClient {
 
   int process_http_event(lws* wsi, lws_callback_reasons reason, void* user,
                          void* in, size_t len) {
+    if (!active_) {
+      return remove_and_close();
+    }
     switch (reason) {
       case LWS_CALLBACK_CLIENT_CONNECTION_ERROR:
         active_ = false;
         callback_(resp_);
-        return -1;
+        return remove_and_close();
 
       case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
         unsigned char** p = reinterpret_cast<unsigned char**>(in);
@@ -126,7 +142,7 @@ class LWSHTTPClientv2 : public HTTPClient {
                     reinterpret_cast<const unsigned char*>(slen.c_str()),
                     slen.size(), p, end)) {
               active_ = false;
-              return -1;
+              return remove_and_close();
             }
           }
         }
@@ -137,7 +153,7 @@ class LWSHTTPClientv2 : public HTTPClient {
                   reinterpret_cast<const unsigned char*>(value.data()),
                   value.size(), p, end)) {
             active_ = false;
-            return -1;
+            return remove_and_close();
           }
         }
         break;
@@ -150,12 +166,12 @@ class LWSHTTPClientv2 : public HTTPClient {
 
       case LWS_CALLBACK_CLOSED_CLIENT_HTTP:
         active_ = false;
-        break;
+        return remove_and_close();
 
       case LWS_CALLBACK_COMPLETED_CLIENT_HTTP:
         callback_(resp_);
         active_ = false;
-        break;
+        return remove_and_close();
 
       case LWS_CALLBACK_CLIENT_HTTP_WRITEABLE: {
         const char* data = nullptr;
@@ -175,7 +191,7 @@ class LWSHTTPClientv2 : public HTTPClient {
                   reinterpret_cast<unsigned char*>(const_cast<char*>(data)),
                   size, LWS_WRITE_HTTP_FINAL) < 0) {
             active_ = false;
-            return -1;
+            return remove_and_close();
           }
           lws_client_http_body_pending(wsi, 0);
         }
@@ -186,7 +202,10 @@ class LWSHTTPClientv2 : public HTTPClient {
         char buf[2048 + LWS_PRE];
         char* p = &buf[LWS_PRE];
         int n = sizeof(buf) - LWS_PRE;
-        if (lws_http_client_read(wsi, &p, &n) < 0) return -1;
+        if (lws_http_client_read(wsi, &p, &n) < 0) {
+          active_ = false;
+          return remove_and_close();
+        }
         return 0;
       }
 
@@ -206,6 +225,7 @@ class LWSHTTPClientv2 : public HTTPClient {
   HTTPRequest req_;
   HTTPResponse resp_;
   std::function<void(const HTTPResponse&)> callback_;
+  ConnectionManager& connection_manager_;
   std::string path_;
 
   bool active_ = false;
@@ -457,10 +477,11 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
 namespace impl {
 
 std::unique_ptr<HTTPClient> make_http_client(
-    void* context, HTTPRequest request,
+    void* context, ConnectionManager& connection_manager, HTTPRequest request,
     std::function<void(const HTTPResponse&)> callback) {
   return std::unique_ptr<HTTPClient>(new LWSHTTPClientv2(
-      (lws_context*)context, std::move(request), std::move(callback)));
+      (lws_context*)context, connection_manager, std::move(request),
+      std::move(callback)));
 }
 
 }  // namespace impl

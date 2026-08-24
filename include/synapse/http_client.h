@@ -25,7 +25,7 @@ struct HTTPClient : public Connection {
 namespace impl {
 
 std::unique_ptr<HTTPClient> make_http_client(
-    void* context, HTTPRequest request,
+    void* context, ConnectionManager& connection_manager, HTTPRequest request,
     std::function<void(const HTTPResponse&)> callback);
 
 }  // namespace impl

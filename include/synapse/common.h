@@ -15,6 +15,11 @@ struct Connection {
   virtual void start() = 0;
 };
 
+struct ConnectionManager {
+  virtual ~ConnectionManager() = default;
+  virtual void remove(Connection* conn) = 0;
+};
+
 }  // namespace synapse
 
 #endif  // SYNAPSE_COMMON_H_
