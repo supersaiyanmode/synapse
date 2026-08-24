@@ -12,6 +12,210 @@ namespace synapse {
 namespace {
 static constexpr std::chrono::milliseconds kServiceInterval{1};
 
+class LWSHTTPClientv2 : public HTTPClient {
+ public:
+  LWSHTTPClientv2(lws_context* context, HTTPRequest&& req,
+                  std::function<void(const HTTPResponse&)>&& callback)
+      : req_(std::move(req)), callback_(std::move(callback)) {
+    std::memset(&connect_info_, 0, sizeof(connect_info_));
+
+    const char *protocol_dummy, *path_temp;
+    if (lws_parse_uri(req_.request_uri.data(), &protocol_dummy,
+                      &connect_info_.address, &connect_info_.port,
+                      &path_temp)) {
+      return;
+    }
+
+    std::string protocol(protocol_dummy);
+    if (protocol.find("https") != std::string::npos) {
+      connect_info_.ssl_connection = LCCSCF_USE_SSL;
+    } else {
+      connect_info_.ssl_connection = 0;
+    }
+
+    path_ = "/" + std::string(path_temp);
+    connect_info_.path = path_.c_str();
+    connect_info_.context = context;
+    connect_info_.host = connect_info_.address;
+    connect_info_.origin = connect_info_.address;
+    connect_info_.ietf_version_or_minus_one = -1;
+    connect_info_.protocol = "http";  // Defined in client.cc::protocols_.
+    connect_info_.pwsi = &wsi_;
+    connect_info_.alpn = "http/1.1";
+    connect_info_.opaque_user_data = this;
+
+    switch (req_.method) {
+      case HTTPMethod::Post:
+        connect_info_.method = "POST";
+        break;
+      case HTTPMethod::Put:
+        connect_info_.method = "PUT";
+        break;
+      case HTTPMethod::Delete:
+        connect_info_.method = "DELETE";
+        break;
+      case HTTPMethod::Patch:
+        connect_info_.method = "PATCH";
+        break;
+      case HTTPMethod::Options:
+        connect_info_.method = "OPTIONS";
+        break;
+      case HTTPMethod::Head:
+        connect_info_.method = "HEAD";
+        break;
+      default:
+        connect_info_.method = "GET";
+        break;
+    }
+  }
+
+  void start() {
+    lws_client_connect_via_info(&connect_info_);
+    if (!wsi_) {
+      return;
+    }
+
+    resp_.body = std::string("");
+    active_ = true;
+  }
+
+  void close() override {}
+
+  HTTPRequestStatus status() override { return status_; }
+
+  ~LWSHTTPClientv2() override {}
+
+ private:
+  static int callback(lws* wsi, enum lws_callback_reasons reason, void* user,
+                      void* in, size_t len) {
+    auto* protocol = lws_get_protocol(wsi);
+    if (!protocol) return lws_callback_http_dummy(wsi, reason, user, in, len);
+
+    auto* self = reinterpret_cast<LWSHTTPClientv2*>(protocol->user);
+    if (!self) return lws_callback_http_dummy(wsi, reason, user, in, len);
+
+    return self->process_http_event(wsi, reason, user, in, len);
+  }
+
+  int process_http_event(lws* wsi, lws_callback_reasons reason, void* user,
+                         void* in, size_t len) {
+    switch (reason) {
+      case LWS_CALLBACK_CLIENT_CONNECTION_ERROR:
+        active_ = false;
+        callback_(resp_);
+        return -1;
+
+      case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
+        unsigned char** p = reinterpret_cast<unsigned char**>(in);
+        unsigned char* end = (*p) + len - 1;
+
+        size_t body_size = 0;
+        if (std::holds_alternative<std::string>(req_.body)) {
+          body_size = std::get<std::string>(req_.body).size();
+        } else {
+          body_size =
+              std::get<std::pair<const char*, size_t>>(req_.body).second;
+        }
+
+        if (body_size > 0) {
+          lws_client_http_body_pending(wsi, 1);
+          if (req_.headers.find("content-length") == req_.headers.end()) {
+            std::string slen = std::to_string(body_size);
+            if (lws_add_http_header_by_token(
+                    wsi, WSI_TOKEN_HTTP_CONTENT_LENGTH,
+                    reinterpret_cast<const unsigned char*>(slen.c_str()),
+                    slen.size(), p, end)) {
+              active_ = false;
+              return -1;
+            }
+          }
+        }
+
+        for (const auto& [key, value] : req_.headers) {
+          if (lws_add_http_header_by_name(
+                  wsi, reinterpret_cast<const unsigned char*>(key.c_str()),
+                  reinterpret_cast<const unsigned char*>(value.data()),
+                  value.size(), p, end)) {
+            active_ = false;
+            return -1;
+          }
+        }
+        break;
+      }
+
+      case LWS_CALLBACK_ESTABLISHED_CLIENT_HTTP:
+        resp_.status_code = lws_http_client_http_response(wsi);
+        impl::parse_lws_headers(wsi, resp_.headers);
+        break;
+
+      case LWS_CALLBACK_CLOSED_CLIENT_HTTP:
+        active_ = false;
+        break;
+
+      case LWS_CALLBACK_COMPLETED_CLIENT_HTTP:
+        callback_(resp_);
+        active_ = false;
+        break;
+
+      case LWS_CALLBACK_CLIENT_HTTP_WRITEABLE: {
+        const char* data = nullptr;
+        size_t size = 0;
+        if (std::holds_alternative<std::string>(req_.body)) {
+          const auto& s = std::get<std::string>(req_.body);
+          data = s.data();
+          size = s.size();
+        } else {
+          auto pair = std::get<std::pair<const char*, std::size_t>>(req_.body);
+          data = pair.first;
+          size = pair.second;
+        }
+        if (size > 0) {
+          if (lws_write(
+                  wsi,
+                  reinterpret_cast<unsigned char*>(const_cast<char*>(data)),
+                  size, LWS_WRITE_HTTP_FINAL) < 0) {
+            active_ = false;
+            return -1;
+          }
+          lws_client_http_body_pending(wsi, 0);
+        }
+        return 0;
+      }
+
+      case LWS_CALLBACK_RECEIVE_CLIENT_HTTP: {
+        char buf[2048 + LWS_PRE];
+        char* p = &buf[LWS_PRE];
+        int n = sizeof(buf) - LWS_PRE;
+        if (lws_http_client_read(wsi, &p, &n) < 0) return -1;
+        return 0;
+      }
+
+      case LWS_CALLBACK_RECEIVE_CLIENT_HTTP_READ:
+        if (std::holds_alternative<std::string>(resp_.body)) {
+          std::get<std::string>(resp_.body)
+              .append(reinterpret_cast<const char*>(in), len);
+        }
+        return 0;
+
+      default:
+        break;
+    }
+    return lws_callback_http_dummy(wsi, reason, user, in, len);
+  }
+
+  HTTPRequest req_;
+  HTTPResponse resp_;
+  std::function<void(const HTTPResponse&)> callback_;
+  std::string path_;
+
+  bool active_ = false;
+
+  lws_client_connect_info connect_info_;
+  lws* wsi_ = nullptr;
+
+  HTTPRequestStatus status_;
+};
+
 class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
  public:
   LWSHTTPClient(Scheduler* scheduler, HTTPRequest&& req,
@@ -249,6 +453,17 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
 };
 
 }  // namespace
+
+namespace impl {
+
+std::unique_ptr<HTTPClient> make_http_client(
+    void* context, HTTPRequest request,
+    std::function<void(const HTTPResponse&)> callback) {
+  return std::unique_ptr<HTTPClient>(new LWSHTTPClientv2(
+      (lws_context*)context, std::move(request), std::move(callback)));
+}
+
+}  // namespace impl
 
 void open_http(Scheduler* scheduler, HTTPRequest request,
                std::function<void(const HTTPResponse&)> callback) {

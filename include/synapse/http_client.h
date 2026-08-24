@@ -5,8 +5,31 @@
 #include <synapse/scheduler.h>
 
 #include <functional>
+#include <memory>
 
 namespace synapse {
+
+enum class HTTPRequestStatus {
+  kConnectionError,
+  kRequestSent,
+  kResponseReceived,
+};
+
+struct HTTPClient {
+  virtual ~HTTPClient() = default;
+
+  virtual void close() = 0;
+
+  virtual HTTPRequestStatus status() = 0;
+};
+
+namespace impl {
+
+std::unique_ptr<HTTPClient> make_http_client(
+    void* context, HTTPRequest request,
+    std::function<void(const HTTPResponse&)> callback);
+
+}  // namespace impl
 
 void open_http(Scheduler* scheduler, HTTPRequest request,
                std::function<void(const HTTPResponse&)> callback);

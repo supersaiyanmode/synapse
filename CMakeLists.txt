@@ -29,6 +29,15 @@ target_include_directories(synapse_core
         $<INSTALL_INTERFACE:include>
 )
 
+add_library(synapse_client
+    src/client.cc
+)
+target_link_libraries(synapse_client
+    PUBLIC
+        synapse_core
+        websockets
+)
+
 add_library(synapse_http_client
     src/http_client.cc
 )
@@ -75,6 +84,7 @@ target_link_libraries(synapse_rle
 
 add_library(synapse INTERFACE)
 target_link_libraries(synapse INTERFACE
+    synapse_client
     synapse_http_client
     synapse_http_server
     synapse_websocket_client
