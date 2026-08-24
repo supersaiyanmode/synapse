@@ -1,6 +1,7 @@
 #ifndef SYNAPSE_WEBSOCKET_H_
 #define SYNAPSE_WEBSOCKET_H_
 
+#include <synapse/common.h>
 #include <synapse/scheduler.h>
 
 #include <cstdint>
@@ -12,11 +13,10 @@
 
 namespace synapse {
 
-class WebSocketClient {
+class WebSocketClient : public Connection {
  public:
   virtual ~WebSocketClient() = default;
   virtual void send(std::vector<uint8_t> data) = 0;
-  virtual void close() = 0;
 };
 
 class WebSocketConnection {

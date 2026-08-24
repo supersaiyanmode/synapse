@@ -1,6 +1,7 @@
 #ifndef SYNAPSE_HTTP_CLIENT_H_
 #define SYNAPSE_HTTP_CLIENT_H_
 
+#include <synapse/common.h>
 #include <synapse/http.h>
 #include <synapse/scheduler.h>
 
@@ -15,10 +16,8 @@ enum class HTTPRequestStatus {
   kResponseReceived,
 };
 
-struct HTTPClient {
+struct HTTPClient : public Connection {
   virtual ~HTTPClient() = default;
-
-  virtual void close() = 0;
 
   virtual HTTPRequestStatus status() = 0;
 };

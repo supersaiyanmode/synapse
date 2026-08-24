@@ -1,6 +1,7 @@
 #ifndef SYNAPSE_CLIENT_H_
 #define SYNAPSE_CLIENT_H_
 
+#include <synapse/common.h>
 #include <synapse/http_client.h>
 #include <synapse/scheduler.h>
 #include <synapse/websocket.h>
@@ -11,12 +12,6 @@
 #include <string>
 
 namespace synapse {
-
-enum class TimeoutBehavior {
-  kIgnore,
-  kException,
-  kClose,
-};
 
 struct Client {
   virtual ~Client() = default;
