@@ -24,7 +24,7 @@ class SynapseCommonFixture : public ::testing::Test {
       throw std::runtime_error("Failed to create HTTP server on port " +
                                std::to_string(kTestPort));
     }
-    client_ = create_client(&client_scheduler_v2_);
+    client_ = create_client(&client_scheduler_);
     if (!client_) {
       throw std::runtime_error("Failed to create Client");
     }
@@ -34,11 +34,7 @@ class SynapseCommonFixture : public ::testing::Test {
   void new_connection(const std::string& path,
                       WebSocketConnectionFactory factory) {
     std::string url = "ws://127.0.0.1:" + std::to_string(kTestPort) + path;
-    client_scheduler_.schedule(
-        [this, url, factory = std::move(factory)]() mutable {
-          open_websocket(&client_scheduler_, url, std::move(factory));
-        },
-        std::chrono::milliseconds(0));
+    client_->open_websocket(url, std::move(factory));
   }
 
   template <typename HandlerType>
@@ -64,7 +60,6 @@ class SynapseCommonFixture : public ::testing::Test {
   }
 
   ThreadedScheduler server_scheduler_;
-  ThreadedScheduler client_scheduler_v2_;
   ThreadedScheduler client_scheduler_;
   std::unique_ptr<HTTPServer> server_;
   std::unique_ptr<Client> client_;
