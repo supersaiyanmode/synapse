@@ -1,6 +1,7 @@
 #include <libwebsockets.h>
 #include <synapse/client.h>
 #include <synapse/http_client.h>
+#include <synapse/websocket.h>
 
 #include <atomic>
 #include <chrono>
@@ -172,7 +173,22 @@ class LWSClient : public Client, public ConnectionManager {
                                   WebSocketConnectionFactory factory,
                                   std::chrono::milliseconds timeout,
                                   TimeoutBehavior timeout_behavior) override {
-    return nullptr;
+    if (!active_) {
+      return nullptr;
+    }
+
+    auto client = impl::make_websocket_client(
+        reinterpret_cast<void**>(&context_), *this, url, std::move(factory));
+
+    auto* client_raw = static_cast<WebSocketClient*>(client.get());
+    {
+      std::unique_lock<std::mutex> lock(pending_mutex_);
+      pending_connections_.push_back(std::move(client));
+    }
+    if (context_) {
+      lws_cancel_service(context_);
+    }
+    return client_raw;
   }
 
  private:
@@ -191,7 +207,15 @@ class LWSClient : public Client, public ConnectionManager {
 
   static int ws_callback(lws* wsi, enum lws_callback_reasons reason, void* user,
                          void* in, size_t len) {
-    return 0;
+    if (wsi) {
+      auto* conn = static_cast<Connection*>(lws_get_opaque_user_data(wsi));
+      if (conn) {
+        return impl::handle_lws_ws_callback(
+            conn, wsi, static_cast<int>(reason), user, in,
+            static_cast<unsigned long>(len));
+      }
+    }
+    return lws_callback_http_dummy(wsi, reason, user, in, len);
   }
 
   Scheduler* scheduler_;

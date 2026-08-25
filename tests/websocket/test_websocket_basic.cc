@@ -69,5 +69,31 @@ TEST_F(WebSocketBasicTest, EndToEndEcho) {
   EXPECT_EQ(future.get(), test_msg);
 }
 
+TEST_F(WebSocketBasicTest, UnifiedClientEndToEndEcho) {
+  server_->register_handler(
+      "/ws_echo_unified",
+      std::make_unique<WebSocketController>([](WebSocketConnection conn) {
+        return std::make_unique<EchoHandler>(std::move(conn));
+      }));
+
+  auto promise = std::make_shared<std::promise<std::string>>();
+  auto future = promise->get_future();
+
+  std::string url = "ws://127.0.0.1:40789/ws_echo_unified";
+  auto* ws_client = client_->open_websocket(
+      url, [promise](WebSocketConnection conn) {
+        return std::make_unique<ClientHandler>(std::move(conn), *promise);
+      });
+
+  ASSERT_NE(ws_client, nullptr);
+
+  std::string test_msg = "unified_websocket_ok";
+  ws_client->send(std::vector<uint8_t>(test_msg.begin(), test_msg.end()));
+
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
+  EXPECT_EQ(future.get(), test_msg);
+}
+
 }  // namespace
 }  // namespace synapse

@@ -107,5 +107,37 @@ TEST_F(WebSocketCloseTest, ClientInitiatedClose) {
             std::future_status::ready);
 }
 
+TEST_F(WebSocketCloseTest, UnifiedClientInitiatedClose) {
+  auto server_destroy_promise = std::make_shared<std::promise<void>>();
+  auto server_destroy_future = server_destroy_promise->get_future();
+
+  server_->register_handler(
+      "/ws_close_unified",
+      std::make_unique<WebSocketController>([server_destroy_promise](WebSocketConnection conn) {
+        return std::make_unique<TrackedServerHandler>(std::move(conn), *server_destroy_promise);
+      }));
+
+  auto client_destroy_promise = std::make_shared<std::promise<void>>();
+  auto client_destroy_future = client_destroy_promise->get_future();
+
+  std::string url = "ws://127.0.0.1:" + std::to_string(kTestPort) + "/ws_close_unified";
+
+  auto* ws_client = client_->open_websocket(
+      url, [client_destroy_promise](WebSocketConnection conn) {
+        return std::make_unique<TrackedClientHandler>(std::move(conn), *client_destroy_promise);
+      });
+
+  ASSERT_NE(ws_client, nullptr);
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  ws_client->close();
+
+  EXPECT_EQ(server_destroy_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
+  EXPECT_EQ(client_destroy_future.wait_for(std::chrono::seconds(5)),
+            std::future_status::ready);
+}
+
 }  // namespace
 }  // namespace synapse

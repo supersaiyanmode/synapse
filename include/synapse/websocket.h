@@ -87,6 +87,17 @@ std::shared_ptr<WebSocketClient> open_websocket(
     Scheduler* scheduler, const std::string& url,
     WebSocketConnectionFactory factory);
 
+namespace impl {
+
+std::unique_ptr<Connection> make_websocket_client(
+    void** context_ptr, ConnectionManager& connection_manager,
+    const std::string& url, WebSocketConnectionFactory factory);
+
+int handle_lws_ws_callback(Connection* conn, void* wsi, int reason, void* user,
+                           void* in, unsigned long len);
+
+}  // namespace impl
+
 }  // namespace synapse
 
 #endif  // SYNAPSE_WEBSOCKET_H_
