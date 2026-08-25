@@ -13,6 +13,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <synapse/client.h>
 #include <synapse/http_client.h>
 #include <synapse/http_pipeline.h>
 
@@ -129,10 +130,10 @@ TEST_F(HTTPPipelineTest, Unauthorized) {
   req.headers["authorization"] = "wrong_key";
   req.headers["referer"] = "hello";
 
-  open_http(&client_scheduler_, std::move(req),
-            [&resp_promise](const HTTPResponse& resp) {
-              resp_promise.set_value(resp);
-            });
+  client_->open_http(std::move(req),
+                     [&resp_promise](const HTTPResponse& resp) {
+                       resp_promise.set_value(resp);
+                     });
 
   ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
             std::future_status::ready);
@@ -156,10 +157,10 @@ TEST_F(HTTPPipelineTest, SuccessfulFlow) {
   req.headers["authorization"] = "secret_key";
   req.headers["referer"] = "hello synapse";
 
-  open_http(&client_scheduler_, std::move(req),
-            [&resp_promise](const HTTPResponse& resp) {
-              resp_promise.set_value(resp);
-            });
+  client_->open_http(std::move(req),
+                     [&resp_promise](const HTTPResponse& resp) {
+                       resp_promise.set_value(resp);
+                     });
 
   ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
             std::future_status::ready);

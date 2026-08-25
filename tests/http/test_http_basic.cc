@@ -37,10 +37,10 @@ TEST_F(HTTPBasicTest, BasicGetRequest) {
 
   HTTPRequest req{HTTPMethod::Get, "http://localhost:40789/hello"};
 
-  open_http(&server_scheduler_, std::move(req),
-            [&resp_promise](const HTTPResponse& resp) {
-              resp_promise.set_value(resp);
-            });
+  client_->open_http(std::move(req),
+                     [&resp_promise](const HTTPResponse& resp) {
+                       resp_promise.set_value(resp);
+                     });
 
   ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
             std::future_status::ready);
@@ -62,10 +62,10 @@ TEST_F(HTTPBasicTest, FallbackHandler) {
 
   HTTPRequest req{HTTPMethod::Get, "http://localhost:40789/unknown"};
 
-  open_http(&server_scheduler_, std::move(req),
-            [&resp_promise](const HTTPResponse& resp) {
-              resp_promise.set_value(resp);
-            });
+  client_->open_http(std::move(req),
+                     [&resp_promise](const HTTPResponse& resp) {
+                       resp_promise.set_value(resp);
+                     });
 
   ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
             std::future_status::ready);
@@ -96,10 +96,10 @@ TEST_F(HTTPBasicTest, PostWithBody) {
                   {},
                   std::string("hello world")};
 
-  open_http(&server_scheduler_, std::move(req),
-            [&resp_promise](const HTTPResponse& resp) {
-              resp_promise.set_value(resp);
-            });
+  client_->open_http(std::move(req),
+                     [&resp_promise](const HTTPResponse& resp) {
+                       resp_promise.set_value(resp);
+                     });
 
   ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
             std::future_status::ready);
@@ -121,10 +121,10 @@ TEST_F(HTTPBasicTest, ClientGetRequest) {
 
   HTTPRequest req{HTTPMethod::Get, "http://localhost:40789/test"};
 
-  open_http(&client_scheduler_, std::move(req),
-            [&resp_promise](const HTTPResponse& resp) {
-              resp_promise.set_value(resp);
-            });
+  client_->open_http(std::move(req),
+                     [&resp_promise](const HTTPResponse& resp) {
+                       resp_promise.set_value(resp);
+                     });
 
   ASSERT_EQ(resp_future.wait_for(std::chrono::seconds(5)),
             std::future_status::ready);
@@ -145,7 +145,6 @@ TEST_F(HTTPBasicTest, MultipleHttpRequestsFromSameClient) {
     return resp;
   });
 
-  auto client = create_client(&client_scheduler_);
   constexpr int kNumRequests = 10;
   std::vector<std::future<HTTPResponse>> futures;
   futures.reserve(kNumRequests);
@@ -159,10 +158,10 @@ TEST_F(HTTPBasicTest, MultipleHttpRequestsFromSameClient) {
                     {},
                     {},
                     std::string("req_") + std::to_string(i)};
-    client->open_http(std::move(req),
-                      [promise](const HTTPResponse& resp) {
-                        promise->set_value(resp);
-                      });
+    client_->open_http(std::move(req),
+                       [promise](const HTTPResponse& resp) {
+                         promise->set_value(resp);
+                       });
   }
 
   for (int i = 0; i < kNumRequests; ++i) {

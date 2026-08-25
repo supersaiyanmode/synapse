@@ -2,6 +2,7 @@
 #define SYNAPSE_TEST_FIXTURE_H_
 
 #include <gtest/gtest.h>
+#include <synapse/client.h>
 #include <synapse/http_server.h>
 #include <synapse/threaded_scheduler.h>
 #include <synapse/websocket.h>
@@ -22,6 +23,10 @@ class SynapseCommonFixture : public ::testing::Test {
     if (!server_) {
       throw std::runtime_error("Failed to create HTTP server on port " +
                                std::to_string(kTestPort));
+    }
+    client_ = create_client(&client_scheduler_v2_);
+    if (!client_) {
+      throw std::runtime_error("Failed to create Client");
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
@@ -59,8 +64,10 @@ class SynapseCommonFixture : public ::testing::Test {
   }
 
   ThreadedScheduler server_scheduler_;
+  ThreadedScheduler client_scheduler_v2_;
   ThreadedScheduler client_scheduler_;
   std::unique_ptr<HTTPServer> server_;
+  std::unique_ptr<Client> client_;
 };
 
 }  // namespace synapse
