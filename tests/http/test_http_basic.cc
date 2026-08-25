@@ -8,6 +8,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <synapse/client.h>
 #include <synapse/http_client.h>
 #include <synapse/http_server.h>
 
@@ -15,6 +16,7 @@
 #include <future>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "../synapse_test_fixture.h"
 
@@ -129,6 +131,48 @@ TEST_F(HTTPBasicTest, ClientGetRequest) {
   auto resp = resp_future.get();
   EXPECT_EQ(resp.status_code, 200);
   EXPECT_EQ(std::get<std::string>(resp.body), "client_test_ok");
+}
+
+TEST_F(HTTPBasicTest, MultipleHttpRequestsFromSameClient) {
+  server_->register_handler("/echo_batch", [](const HTTPRequest& req) {
+    HTTPResponse resp;
+    resp.status_code = 200;
+    if (std::holds_alternative<std::string>(req.body)) {
+      resp.body = "Batch: " + std::get<std::string>(req.body);
+    } else {
+      resp.body = std::string("empty");
+    }
+    return resp;
+  });
+
+  auto client = create_client(&client_scheduler_);
+  constexpr int kNumRequests = 10;
+  std::vector<std::future<HTTPResponse>> futures;
+  futures.reserve(kNumRequests);
+
+  for (int i = 0; i < kNumRequests; ++i) {
+    auto promise = std::make_shared<std::promise<HTTPResponse>>();
+    futures.push_back(promise->get_future());
+
+    HTTPRequest req{HTTPMethod::Post,
+                    "http://127.0.0.1:40789/echo_batch",
+                    {},
+                    {},
+                    std::string("req_") + std::to_string(i)};
+    client->open_http(std::move(req),
+                      [promise](const HTTPResponse& resp) {
+                        promise->set_value(resp);
+                      });
+  }
+
+  for (int i = 0; i < kNumRequests; ++i) {
+    ASSERT_EQ(futures[i].wait_for(std::chrono::seconds(5)),
+              std::future_status::ready);
+    auto resp = futures[i].get();
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(std::get<std::string>(resp.body),
+              "Batch: req_" + std::to_string(i));
+  }
 }
 
 }  // namespace synapse

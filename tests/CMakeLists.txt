@@ -32,6 +32,7 @@ set_target_properties(synapse_tests PROPERTIES
 target_link_libraries(synapse_tests
     PRIVATE
         GTest::gtest_main
+        synapse_client
         synapse_http_client
         synapse_http_server
         synapse_websocket_client

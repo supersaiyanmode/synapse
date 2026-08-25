@@ -2,8 +2,10 @@
 #include <synapse/client.h>
 #include <synapse/http_client.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -46,15 +48,12 @@ struct ConnectionEqual {
     return lhs == rhs.get();
   }
 
-  bool operator()(const Connection* lhs,
-                  const Connection* rhs) const {
+  bool operator()(const Connection* lhs, const Connection* rhs) const {
     return lhs == rhs;
   }
 };
 
-class LWSClient : public Client,
-                  public ConnectionManager,
-                  public std::enable_shared_from_this<LWSClient> {
+class LWSClient : public Client, public ConnectionManager {
  public:
   explicit LWSClient(Scheduler* scheduler) : scheduler_(scheduler) {
     std::memset(&creation_info_, 0, sizeof(creation_info_));
@@ -75,23 +74,35 @@ class LWSClient : public Client,
       creation_info_.options |= LWS_SERVER_OPTION_LIBEVENT;
     }
 
-    context_ = lws_create_context(&creation_info_);
-    if (!context_) {
-      return;
-    }
     active_ = true;
+    scheduler_->schedule([this]() { service(); }, std::chrono::milliseconds(0));
   }
 
   void remove(Connection* conn) override {
     std::unique_lock<std::mutex> lock(connections_mutex_);
     if (auto it = connections_.find(conn); it != connections_.end()) {
-      connections_.erase(it);
+      to_delete_.push_back(std::move(connections_.extract(it).value()));
     }
   }
 
   void service() {
     if (!active_) {
       return;
+    }
+
+    if (!context_) {
+      context_ = lws_create_context(&creation_info_);
+      if (!context_) {
+        return;
+      }
+    }
+
+    {
+      std::vector<std::unique_ptr<Connection>> cleanup;
+      {
+        std::unique_lock<std::mutex> lock(connections_mutex_);
+        cleanup.swap(to_delete_);
+      }
     }
 
     std::vector<std::unique_ptr<Connection>> pending;
@@ -103,15 +114,8 @@ class LWSClient : public Client,
     for (auto& conn : pending) {
       if (conn) {
         conn->start();
-      }
-    }
-
-    {
-      std::unique_lock<std::mutex> lock(connections_mutex_);
-      for (auto& conn : pending) {
-        if (conn) {
-          connections_.insert(std::move(conn));
-        }
+        std::unique_lock<std::mutex> lock(connections_mutex_);
+        connections_.insert(std::move(conn));
       }
     }
 
@@ -119,13 +123,25 @@ class LWSClient : public Client,
       lws_service(context_, 0);
     }
 
-    auto self = shared_from_this();
-    scheduler_->schedule([self]() { self->service(); }, kServiceInterval);
+    scheduler_->schedule([this]() { service(); }, kServiceInterval);
   }
 
   ~LWSClient() override {
+    active_ = false;
     if (context_) {
-      lws_context_destroy(context_);
+      lws_cancel_service(context_);
+      std::promise<void> p;
+      auto f = p.get_future();
+      scheduler_->schedule(
+          [this, &p]() {
+            if (context_) {
+              lws_context_destroy(context_);
+              context_ = nullptr;
+            }
+            p.set_value();
+          },
+          std::chrono::milliseconds(0));
+      f.wait();
     }
   }
 
@@ -133,14 +149,15 @@ class LWSClient : public Client,
                         std::function<void(const HTTPResponse&)> callback,
                         std::chrono::milliseconds timeout,
                         TimeoutBehavior timeout_behavior) override {
-    if (!context_) {
+    if (!active_) {
       return nullptr;
     }
 
-    auto client = impl::make_http_client(context_, *this, std::move(request),
-                                         std::move(callback));
+    auto client =
+        impl::make_http_client(reinterpret_cast<void**>(&context_), *this,
+                               std::move(request), std::move(callback));
 
-    auto* client_raw = client.get();
+    auto* client_raw = static_cast<HTTPClient*>(client.get());
     {
       std::unique_lock<std::mutex> lock(pending_mutex_);
       pending_connections_.push_back(std::move(client));
@@ -161,7 +178,15 @@ class LWSClient : public Client,
  private:
   static int http_callback(lws* wsi, enum lws_callback_reasons reason,
                            void* user, void* in, size_t len) {
-    return 0;
+    if (wsi) {
+      auto* conn = static_cast<Connection*>(lws_get_opaque_user_data(wsi));
+      if (conn) {
+        return impl::handle_lws_http_callback(
+            conn, wsi, static_cast<int>(reason), user, in,
+            static_cast<unsigned long>(len));
+      }
+    }
+    return lws_callback_http_dummy(wsi, reason, user, in, len);
   }
 
   static int ws_callback(lws* wsi, enum lws_callback_reasons reason, void* user,
@@ -182,6 +207,7 @@ class LWSClient : public Client,
   std::unordered_set<std::unique_ptr<Connection>, ConnectionHash,
                      ConnectionEqual>
       connections_;
+  std::vector<std::unique_ptr<Connection>> to_delete_;
 };
 
 }  // namespace
