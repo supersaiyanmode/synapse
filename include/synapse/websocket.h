@@ -83,10 +83,6 @@ struct WebSocketController : public RawWebSocketController {
       handlers_;
 };
 
-std::shared_ptr<WebSocketClient> open_websocket(
-    Scheduler* scheduler, const std::string& url,
-    WebSocketConnectionFactory factory);
-
 namespace impl {
 
 std::unique_ptr<Connection> make_websocket_client(

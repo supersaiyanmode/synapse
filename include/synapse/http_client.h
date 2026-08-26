@@ -33,9 +33,6 @@ int handle_lws_http_callback(Connection* conn, void* wsi, int reason,
 
 }  // namespace impl
 
-void open_http(Scheduler* scheduler, HTTPRequest request,
-               std::function<void(const HTTPResponse&)> callback);
-
 }  // namespace synapse
 
 #endif  // SYNAPSE_HTTP_CLIENT_H_
