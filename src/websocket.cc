@@ -271,7 +271,7 @@ class LWSWebSocketClientv2 : public WebSocketClient {
   }
 
   int process_ws_event(lws* wsi, lws_callback_reasons reason, void* user,
-                        void* in, size_t len) {
+                       void* in, size_t len) {
     if (!active_) {
       return remove_and_close();
     }
@@ -343,7 +343,6 @@ class LWSWebSocketClientv2 : public WebSocketClient {
  private:
   int remove_and_close() {
     active_ = false;
-    wsi_ = nullptr;
     connection_manager_.remove(this);
     return -1;
   }

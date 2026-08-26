@@ -158,11 +158,13 @@ class LWSHTTPClientv2 : public HTTPClient {
         break;
 
       case LWS_CALLBACK_CLOSED_CLIENT_HTTP:
-        active_ = false;
-        return remove_and_close();
-
       case LWS_CALLBACK_COMPLETED_CLIENT_HTTP:
-        callback_(resp_);
+        if (!completed_) {
+          completed_ = true;
+          if (resp_.status_code > 0) {
+            callback_(resp_);
+          }
+        }
         active_ = false;
         return remove_and_close();
 
@@ -216,6 +218,7 @@ class LWSHTTPClientv2 : public HTTPClient {
   }
 
   int remove_and_close() {
+    active_ = false;
     connection_manager_.remove(this);
     return -1;
   }
@@ -229,6 +232,7 @@ class LWSHTTPClientv2 : public HTTPClient {
   std::string path_;
 
   bool active_ = false;
+  bool completed_ = false;
 
   lws_client_connect_info connect_info_;
   lws* wsi_ = nullptr;
@@ -463,6 +467,7 @@ class LWSHTTPClient : public std::enable_shared_from_this<LWSHTTPClient> {
   HTTPResponse resp_;
   std::function<void(const HTTPResponse&)> callback_;
   bool active_ = false;
+  bool completed_ = false;
   std::string path_;
 
   lws_context_creation_info creation_info_;
