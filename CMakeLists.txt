@@ -31,35 +31,20 @@ target_include_directories(synapse_core
 
 add_library(synapse_client
     src/client.cc
+    src/http_client.cc
+    src/websocket.cc
 )
+target_compile_features(synapse_client PUBLIC cxx_std_17)
 target_link_libraries(synapse_client
     PUBLIC
         synapse_core
         websockets
 )
 
-add_library(synapse_http_client
-    src/http_client.cc
-)
-target_link_libraries(synapse_http_client
-    PUBLIC
-        synapse_core
-        websockets
-)
-
-add_library(synapse_http_server
+add_library(synapse_server
     src/http_server.cc
 )
-target_link_libraries(synapse_http_server
-    PUBLIC
-        synapse_core
-        websockets
-)
-
-add_library(synapse_websocket_client
-    src/websocket.cc
-)
-target_link_libraries(synapse_websocket_client
+target_link_libraries(synapse_server
     PUBLIC
         synapse_core
         websockets
@@ -85,9 +70,7 @@ target_link_libraries(synapse_rle
 add_library(synapse INTERFACE)
 target_link_libraries(synapse INTERFACE
     synapse_client
-    synapse_http_client
-    synapse_http_server
-    synapse_websocket_client
+    synapse_server
     synapse_udp
     synapse_rle
 )
