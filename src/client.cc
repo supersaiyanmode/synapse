@@ -70,6 +70,7 @@ class LWSClient : public Client, public ConnectionManager {
     creation_info_.uid = -1;
     creation_info_.user = this;
     creation_info_.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+    creation_info_.timeout_secs = 2;
 
     if (scheduler->scheduler_type() == SchedulerType::kLibEvent) {
       creation_info_.options |= LWS_SERVER_OPTION_LIBEVENT;

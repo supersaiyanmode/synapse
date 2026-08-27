@@ -108,10 +108,21 @@ class LWSHTTPClient : public HTTPClient {
     if (!active_) {
       return remove_and_close();
     }
+
     switch (reason) {
       case LWS_CALLBACK_CLIENT_CONNECTION_ERROR:
+        if (retry_count_ < 3 && context_ptr_ && *context_ptr_) {
+          retry_count_++;
+          wsi_ = lws_client_connect_via_info(&connect_info_);
+          if (wsi_) {
+            return 0;
+          }
+        }
+        if (!completed_) {
+          completed_ = true;
+          callback_(resp_);
+        }
         active_ = false;
-        callback_(resp_);
         return remove_and_close();
 
       case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
@@ -161,9 +172,7 @@ class LWSHTTPClient : public HTTPClient {
       case LWS_CALLBACK_COMPLETED_CLIENT_HTTP:
         if (!completed_) {
           completed_ = true;
-          if (resp_.status_code > 0) {
-            callback_(resp_);
-          }
+          callback_(resp_);
         }
         active_ = false;
         return remove_and_close();
@@ -233,6 +242,7 @@ class LWSHTTPClient : public HTTPClient {
 
   bool active_ = false;
   bool completed_ = false;
+  int retry_count_ = 0;
 
   lws_client_connect_info connect_info_;
   lws* wsi_ = nullptr;
