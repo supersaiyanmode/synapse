@@ -88,6 +88,10 @@ class LWSWebSocketClient : public WebSocketClient {
 
   int process_ws_event(lws* wsi, lws_callback_reasons reason, void* user,
                        void* in, size_t len) {
+    if (wsi != wsi_) {
+      return 0;
+    }
+
     if (!active_) {
       return remove_and_close();
     }
