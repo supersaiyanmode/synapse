@@ -14,10 +14,8 @@ static constexpr std::chrono::milliseconds kServiceInterval{1};
 
 class LWSWebSocketClient : public WebSocketClient {
  public:
-  LWSWebSocketClient(void** context_ptr,
-                      ConnectionManager& connection_manager,
-                      const std::string& url,
-                      WebSocketConnectionFactory factory)
+  LWSWebSocketClient(void** context_ptr, ConnectionManager& connection_manager,
+                     const std::string& url, WebSocketConnectionFactory factory)
       : context_ptr_(context_ptr),
         connection_manager_(connection_manager),
         url_(url),

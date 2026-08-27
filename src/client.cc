@@ -211,9 +211,9 @@ class LWSClient : public Client, public ConnectionManager {
     if (wsi) {
       auto* conn = static_cast<Connection*>(lws_get_opaque_user_data(wsi));
       if (conn) {
-        return impl::handle_lws_ws_callback(
-            conn, wsi, static_cast<int>(reason), user, in,
-            static_cast<unsigned long>(len));
+        return impl::handle_lws_ws_callback(conn, wsi, static_cast<int>(reason),
+                                            user, in,
+                                            static_cast<unsigned long>(len));
       }
     }
     return lws_callback_http_dummy(wsi, reason, user, in, len);
