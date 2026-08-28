@@ -3,6 +3,7 @@
 #include <synapse/http_client.h>
 #include <synapse/websocket.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -82,7 +83,11 @@ class LWSClient : public Client, public ConnectionManager {
 
   void remove(Connection* conn) override {
     std::unique_lock<std::mutex> lock(connections_mutex_);
-    if (auto it = connections_.find(conn); it != connections_.end()) {
+    auto it = std::find_if(connections_.begin(), connections_.end(),
+                           [conn](const std::unique_ptr<Connection>& ptr) {
+                             return ptr.get() == conn;
+                           });
+    if (it != connections_.end()) {
       to_delete_.push_back(std::move(connections_.extract(it).value()));
     }
   }

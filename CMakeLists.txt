@@ -23,6 +23,10 @@ add_library(synapse_core
     src/websocket_common.cc
 )
 target_compile_features(synapse_core PUBLIC cxx_std_17)
+set_target_properties(synapse_core PROPERTIES
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
 target_include_directories(synapse_core
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -35,6 +39,10 @@ add_library(synapse_client
     src/websocket.cc
 )
 target_compile_features(synapse_client PUBLIC cxx_std_17)
+set_target_properties(synapse_client PROPERTIES
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
 target_link_libraries(synapse_client
     PUBLIC
         synapse_core
@@ -43,6 +51,11 @@ target_link_libraries(synapse_client
 
 add_library(synapse_server
     src/http_server.cc
+)
+target_compile_features(synapse_server PUBLIC cxx_std_17)
+set_target_properties(synapse_server PROPERTIES
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
 )
 target_link_libraries(synapse_server
     PUBLIC
@@ -53,6 +66,11 @@ target_link_libraries(synapse_server
 add_library(synapse_udp
     src/udp.cc
 )
+target_compile_features(synapse_udp PUBLIC cxx_std_17)
+set_target_properties(synapse_udp PROPERTIES
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
 target_link_libraries(synapse_udp
     PUBLIC
         synapse_core
@@ -62,12 +80,18 @@ target_link_libraries(synapse_udp
 add_library(synapse_rle
     src/middlewares/rle.cc
 )
+target_compile_features(synapse_rle PUBLIC cxx_std_17)
+set_target_properties(synapse_rle PROPERTIES
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
 target_link_libraries(synapse_rle
     PUBLIC
         synapse_core
 )
 
 add_library(synapse INTERFACE)
+target_compile_features(synapse INTERFACE cxx_std_17)
 target_link_libraries(synapse INTERFACE
     synapse_client
     synapse_server
