@@ -99,7 +99,7 @@ class UDPSocketImpl : public std::enable_shared_from_this<UDPSocketImpl> {
     }
 
     if (should_continue && context_) {
-      lws_service(context_, 1);
+      lws_service(context_, -1);
       schedule_service();
     }
   }

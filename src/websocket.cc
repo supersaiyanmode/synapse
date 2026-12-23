@@ -124,7 +124,8 @@ class LWSWebSocketClient : public WebSocketClient {
         {
           std::lock_guard<std::mutex> lock(mutex_);
           if (should_close_) {
-            return remove_and_close();
+            lws_close_reason(wsi, LWS_CLOSE_STATUS_NORMAL, nullptr, 0);
+            return -1;
           }
         }
         std::lock_guard<std::mutex> lock(mutex_);
@@ -161,6 +162,10 @@ class LWSWebSocketClient : public WebSocketClient {
  private:
   int remove_and_close() {
     active_ = false;
+    if (wsi_) {
+      lws_set_opaque_user_data(wsi_, nullptr);
+      wsi_ = nullptr;
+    }
     connection_manager_.remove(this);
     return -1;
   }

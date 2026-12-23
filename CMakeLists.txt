@@ -8,9 +8,10 @@ include(FetchContent)
 FetchContent_Declare(
   libwebsockets
   GIT_REPOSITORY https://libwebsockets.org/repo/libwebsockets
-  GIT_TAG v4.4.2
+  GIT_TAG v5.1.0
 )
 set(LWS_WITH_SSL ON CACHE BOOL "" FORCE)
+set(LWS_WITH_HTTP3 OFF CACHE BOOL "" FORCE)
 set(LWS_WITHOUT_TESTAPPS ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(libwebsockets)
 

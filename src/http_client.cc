@@ -232,6 +232,10 @@ class LWSHTTPClient : public HTTPClient {
 
   int remove_and_close() {
     active_ = false;
+    if (wsi_) {
+      lws_set_opaque_user_data(wsi_, nullptr);
+      wsi_ = nullptr;
+    }
     connection_manager_.remove(this);
     return -1;
   }
